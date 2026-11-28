@@ -24,6 +24,11 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"ntpdir/internal/cluster"
+	"ntpdir/internal/core"
+	"ntpdir/internal/mcp"
+	"ntpdir/internal/web"
 )
 
 const usageText = `ntpdir — AnyTime NTP Director (Distributed Gateway Load Balancing Protocol + chrony NTP serving)
@@ -224,6 +229,7 @@ Web GUI ("web" block): everything above is also available in a browser.
   Served over HTTPS (default port 12380). Log in with a system account that
   is a member of the ntpdir group; passwords are checked through PAM (service
   "ntpdir", see contrib/pam.d/). The page follows the system light/dark theme.
+  It is not served on a gateway address (VIP or anycast): use a node's own.
   The GUI is always on.      listen   default ":12380"
   group                default "ntpdir"      pam_service  default "ntpdir"
   session_idle_minutes default 30
@@ -281,8 +287,8 @@ var (
 )
 
 func main() {
-	cpuQuota, cpuProcs = limitProcsToCgroup() // logged by the daemon only, not by every CLI command
-	memLimit = limitMemoryToCgroup()
+	cpuQuota, cpuProcs = core.LimitProcsToCgroup() // logged by the daemon only, not by every CLI command
+	memLimit = core.LimitMemoryToCgroup()
 	if len(os.Args) > 1 && os.Args[1] == "?" {
 		fmt.Println(usageText)
 		return
@@ -297,8 +303,8 @@ func main() {
 		showNTP      = fs.Bool("show-ntp", false, "")
 		showVersion  = fs.Bool("version", false, "")
 		assertAGC    = fs.Bool("assert-agc", false, "")
-		conf         = fs.String("config", confPath, "")
-		sock         = fs.String("status-socket", statusSocket, "")
+		conf         = fs.String("config", core.ConfPath, "")
+		sock         = fs.String("status-socket", core.StatusSocket, "")
 		level        = fs.String("log-level", "", "")
 		stateDir     = fs.String("state-dir", defaultStateDir, "")
 		restoreFile  = fs.String("restore", "", "")
@@ -319,29 +325,29 @@ func main() {
 	}
 
 	if *showVersion {
-		fmt.Println("ntpdir v" + version())
+		fmt.Println("ntpdir v" + core.Version())
 		return
 	}
 
 	// pre-v15 installs kept the config in /etc/liras: bring it over once, and never
 	// use that location again, even if an old service unit still names it
-	if *conf == legacyConfPath {
-		fmt.Fprintf(os.Stderr, "ntpdir: %s is no longer used; using %s (update the service unit's --config, or re-run install.sh)\n", legacyConfPath, confPath)
+	if *conf == core.LegacyConfPath {
+		fmt.Fprintf(os.Stderr, "ntpdir: %s is no longer used; using %s (update the service unit's --config, or re-run install.sh)\n", core.LegacyConfPath, core.ConfPath)
 	}
-	*conf = canonicalConf(*conf)
-	if *conf == confPath && os.Geteuid() == 0 {
-		if moved, err := migrateLegacyConfig(confPath, legacyConfPath); err != nil {
-			fmt.Fprintf(os.Stderr, "ntpdir: could not move %s to %s: %v\n", legacyConfPath, confPath, err)
+	*conf = core.CanonicalConf(*conf)
+	if *conf == core.ConfPath && os.Geteuid() == 0 {
+		if moved, err := core.MigrateLegacyConfig(core.ConfPath, core.LegacyConfPath); err != nil {
+			fmt.Fprintf(os.Stderr, "ntpdir: could not move %s to %s: %v\n", core.LegacyConfPath, core.ConfPath, err)
 		} else if moved {
 			fmt.Fprintf(os.Stderr, "ntpdir: moved your configuration from %s to %s and removed the old files\n",
-				legacyConfPath, confPath)
+				core.LegacyConfPath, core.ConfPath)
 		}
 	}
 
 	switch {
 	case *configure:
 		if err := interactiveConfigure(*conf); err != nil {
-			fatal(err)
+			core.Fatal(err)
 		}
 		return
 	case *showNeigh:
@@ -354,19 +360,19 @@ func main() {
 		showNTPTable(*sock)
 		return
 	case *restoreFile != "":
-		if err := runRestore(*restoreFile, *restorePwF, *stateDir, *conf, *sock); err != nil {
-			fatal(err)
+		if err := core.RunRestore(*restoreFile, *restorePwF, *stateDir, *conf, *sock); err != nil {
+			core.Fatal(err)
 		}
 		return
 	case *backupNow:
-		op(*sock, "backup.run", nil)
+		core.Op(*sock, "backup.run", nil)
 		fmt.Println("A backup has started on this node. See how it went with: ntpdir --backup-status")
 		return
 	case *backupClus:
-		runBackupCluster(*sock)
+		cluster.RunBackupCluster(*sock)
 		return
 	case *backupStat:
-		showBackupStatus(*sock)
+		core.ShowBackupStatus(*sock)
 		return
 	case cli.run(*sock):
 		return
@@ -382,13 +388,13 @@ func main() {
 		return
 	}
 
-	applyPendingRestore(*stateDir, *conf) // a restore that the GUI prepared and confirmed
+	core.ApplyPendingRestore(*stateDir, *conf) // a restore that the GUI prepared and confirmed
 	_, statErr := os.Stat(*conf)
 	configExists := statErr == nil
 	created := false
-	dc, err := loadConfig(*conf)
+	dc, err := core.LoadConfig(*conf)
 	if err != nil {
-		fatalf("Configuration error: %v", err)
+		core.Fatalf("Configuration error: %v", err)
 	}
 	if *level != "" {
 		dc.LogLevel = *level
@@ -401,30 +407,30 @@ func main() {
 
 	if configExists {
 		if err := dc.Validate(); err != nil {
-			fatalf("Configuration error: %v", err)
+			core.Fatalf("Configuration error: %v", err)
 		}
 	} else {
 		// Absent config: write one with the defaults and no gateways, then start.
-		dc.Groups = []GroupConfig{}
-		if err := dc.save(*conf); err != nil {
-			fatalf("cannot create %s: %v", *conf, err)
+		dc.Groups = []core.GroupConfig{}
+		if err := dc.Save(*conf); err != nil {
+			core.Fatalf("cannot create %s: %v", *conf, err)
 		}
 		created = true
 	}
 
-	setupLogging(dc.LogLevel)
-	startLogFile(*stateDir)
+	core.SetupLogging(dc.LogLevel)
+	core.StartLogFile(*stateDir)
 	if !created {
-		infof("ntpdir starting — %d group(s)", len(dc.Groups))
+		core.Infof("ntpdir starting — %d group(s)", len(dc.Groups))
 	} else {
-		infof("ntpdir starting — config file %s not found, created it with the defaults", *conf)
+		core.Infof("ntpdir starting — config file %s not found, created it with the defaults", *conf)
 	}
 	if err := run(dc, *conf, *sock, *stateDir); err != nil {
-		fatal(err)
+		core.Fatal(err)
 	}
 }
 
-func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
+func run(dc *core.DaemonConfig, confFile, sockPath, stateDir string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -438,7 +444,7 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 			case <-ctx.Done():
 				return
 			case <-usr1:
-				warnf("SIGUSR1: every goroutine's stack is written to standard error (journalctl -u ntpdir)")
+				core.Warnf("SIGUSR1: every goroutine's stack is written to standard error (journalctl -u ntpdir)")
 				fmt.Fprintf(os.Stderr, "--- goroutine dump (SIGUSR1) %s ---\n%s--- end of goroutine dump ---\n", time.Now().Format(time.RFC3339), goroutineDump())
 			}
 		}
@@ -452,28 +458,28 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 	if err != nil {
 		return err
 	}
-	mg.upd.exePath = func() (string, error) { return exe, nil }
+	mg.upd.ExePath = func() (string, error) { return exe, nil }
 	if mg.upd.GuardOnStart() { // the previous update never stayed up: back to the old binary
-		warnf("restarting into the restored previous version")
+		core.Warnf("restarting into the restored previous version")
 		return syscall.Exec(exe, os.Args, os.Environ())
 	}
 	if n := mg.upd.RolledBackNotice(); n != "" {
-		warnf("update: %s", n)
+		core.Warnf("update: %s", n)
 	}
 	var reexec atomic.Bool
 	mg.restartFn = func() { reexec.Store(true); stop() }
 
 	// the saved statistics come back before any query is counted; the last save happens once the NTP frontends have stopped
-	savedStats := startPersistence(stateDir, ctx.Done())
+	savedStats := core.StartPersistence(stateDir, ctx.Done())
 
-	sup := NewSupervisor(ctx, dc)
+	sup := core.NewSupervisor(ctx, dc)
 	sup.StartAll()
-	qstats.SetNames(dc.NTP.ClientNames)
-	go applySNMP(dc.snmpSettings())
-	go snmpRefresh(ctx, sup)
-	go applyLLDP(dc.NTP.LLDP)
-	go lldpWatch(ctx, sup)
-	go memguard.Run(ctx.Done())
+	core.Qstats.SetNames(dc.NTP.ClientNames)
+	go core.ApplySNMP(dc.SnmpSettings())
+	go core.SnmpRefresh(ctx, sup)
+	go core.ApplyLLDP(dc.NTP.LLDP)
+	go core.LldpWatch(ctx, sup)
+	go core.Memguard.Run(ctx.Done())
 	go mg.sched.Run(ctx)
 	go sup.RunReevaluate(ctx)
 	go mg.RunPiggyback(ctx)
@@ -483,7 +489,7 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 	mg.gwIPsFn = func() []string {
 		var out []string
 		seen := map[string]bool{}
-		for _, r := range st.snapshot() {
+		for _, r := range st.Snapshot() {
 			if r.Local && r.PeerIP != "" && !seen[r.PeerIP] {
 				seen[r.PeerIP] = true
 				out = append(out, r.PeerIP)
@@ -492,18 +498,18 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 		sort.Strings(out)
 		return out
 	}
-	mg.gwFn = func() []GwState {
-		cfg, snap := sup.config(), st.snapshot()
-		gs := gatewayStates(cfg, snap)
+	mg.gwFn = func() []core.GwState {
+		cfg, snap := sup.Config(), st.Snapshot()
+		gs := cluster.GatewayStates(cfg, snap)
 		// each gateway's health as this node's own drawing colours it, so the other nodes can show it too
-		groups := buildCanvas(cfg, snap, sup.poolList())
-		markWarming(groups, sup.warmingGroups())
-		markOffnet(groups, sup.offnetGroups())
-		off := sup.offnetGroups()
+		groups := buildCanvas(cfg, snap, sup.PoolList())
+		markWarming(groups, sup.WarmingGroups())
+		markOffnet(groups, sup.OffnetGroups())
+		off := sup.OffnetGroups()
 		for i := range gs {
 			_, gs[i].Offnet = off[gs[i].GroupID]
 			for _, g := range cfg.Groups { // removed from the gateway: it can never serve it either
-				if g.GroupID == gs[i].GroupID && containsStr(g.ExcludedNodes, localNodeID()) {
+				if g.GroupID == gs[i].GroupID && core.ContainsStr(g.ExcludedNodes, core.LocalNodeID()) {
 					gs[i].Offnet = true
 				}
 			}
@@ -515,7 +521,7 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 		}
 		// A gateway that mirrors one of dnsdir's has no election, so it is "serving" when this node holds one of its addresses,
 		// is not paused and has an NTP server to answer from; its health is the circle's.
-		var pig []CanvasGateway
+		var pig []core.CanvasGateway
 		for _, g := range groups {
 			if g.Piggyback {
 				pig = append(pig, g)
@@ -528,61 +534,61 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 				for _, g := range pig {
 					if g.GroupID == gs[i].GroupID {
 						gs[i].Health, gs[i].HealthWhy = g.Status, g.Detail
-						gs[i].Serving = piggybackServing(g)
+						gs[i].Serving = core.PiggybackServing(g)
 					}
 				}
 			}
 		}
 		return gs
 	}
-	mg.pausedFn = func() bool { return sup.config().nodePausedNow() }
+	mg.pausedFn = func() bool { return sup.Config().NodePausedNow() }
 	mg.anycastFn = sup.AllAnycastStates
-	mg.poolOf = sup.poolFor
+	mg.poolOf = sup.PoolFor
 	mg.tshootFn = func() map[string]any {
-		return map[string]any{"canvas": st.canvasGroups(), "ntp-pools": st.ntpStatus(), "gateway-snapshot": st.snapshot()}
+		return map[string]any{"canvas": st.CanvasGroups(), "ntp-pools": st.NtpStatus(), "gateway-snapshot": st.Snapshot()}
 	}
 	host, _ := os.Hostname()
-	ae := NewAlertEngine(stateDir, host, func() *AlertsConfig { return sup.config().NTP.Alerts })
+	ae := NewAlertEngine(stateDir, host, func() *core.AlertsConfig { return sup.Config().NTP.Alerts })
 	ae.st, ae.mg, ae.sample = st, mg, ae.sampleNode
 	mg.alerts, st.alerts = ae, ae
 	go ae.Run(ctx)
-	be := NewBackupEngine(stateDir, confFile, host, func() *BackupConfig { return sup.config().NTP.Backup })
-	be.scheduled = func() bool { return backupScheduled(sup.config().NTP.Schedule, localNodeID()) }
+	be := core.NewBackupEngine(stateDir, confFile, host, func() *core.BackupConfig { return sup.Config().NTP.Backup })
+	be.Scheduled = func() bool { return backupScheduled(sup.Config().NTP.Schedule, core.LocalNodeID()) }
 	mg.backup = be
 	go be.Run(ctx)
 	if err := st.Start(); err != nil {
-		warnf("status socket unavailable (%s): %v — --show-* commands will not work", sockPath, err)
+		core.Warnf("status socket unavailable (%s): %v — --show-* commands will not work", sockPath, err)
 	}
 
-	var web *WebServer
+	var ws *web.WebServer
 	reload := func() error {
-		nu, err := loadConfig(confFile)
+		nu, err := core.LoadConfig(confFile)
 		if err == nil {
 			err = nu.Validate()
 		}
 		if err != nil {
-			warnf("Config reload skipped — %v", err)
+			core.Warnf("Config reload skipped — %v", err)
 			return err
 		}
-		infof("Config file changed — reloading")
+		core.Infof("Config file changed — reloading")
 		sup.Reload(nu)
-		qstats.SetNames(nu.NTP.ClientNames)
-		go applySNMP(nu.snmpSettings())
-		go applyLLDP(nu.NTP.LLDP)
+		core.Qstats.SetNames(nu.NTP.ClientNames)
+		go core.ApplySNMP(nu.SnmpSettings())
+		go core.ApplyLLDP(nu.NTP.LLDP)
 		mg.OnConfigLoaded(nu)
-		if web != nil {
-			go func() { ensureReadGroup(nu.Web); web.Apply(nu.Web) }() // async: a listener restart must not wait on the request that triggered it
+		if ws != nil {
+			go func() { web.EnsureReadGroup(nu.Web); ws.Apply(nu.Web) }() // async: a listener restart must not wait on the request that triggered it
 		}
 		return nil
 	}
 	mg.reloadFn = reload
-	sc := &selfCheck{
-		enabled: func() bool { return sup.config().selfCheckOn() },
-		expect:  func() bool { return chronyServingFn() && chrony.answering() },
-		targets: func() []netip.AddrPort { return selfCheckTargets(sup, sup.sharedNTP().ListenPort) },
-		probe:   func(ap netip.AddrPort) (bool, bool) { return probeNTP(ap, selfTimeout) },
-		guard: func() string {
-			if dnsdirPresent() {
+	sc := &core.SelfCheck{
+		Enabled: func() bool { return sup.Config().SelfCheckOn() },
+		Expect:  func() bool { return core.ChronyServingFn() && core.Chrony.Answering() },
+		Targets: func() []netip.AddrPort { return core.SelfCheckTargets(sup, sup.SharedNTP().ListenPort) },
+		Probe:   func(ap netip.AddrPort) (bool, bool) { return core.ProbeNTP(ap, core.SelfTimeout) },
+		Guard: func() string {
+			if core.DnsdirPresent() {
 				return "AnyName is installed on this host and decides where the gateway addresses answer"
 			}
 			if mg.othersInService() == 0 {
@@ -590,62 +596,65 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 			}
 			return mg.lastServerOf()
 		},
-		apply: func(pause bool, why string) {
-			if nu, err := loadConfig(confFile); err == nil {
+		Apply: func(pause bool, why string) {
+			if nu, err := core.LoadConfig(confFile); err == nil {
 				sup.Reload(nu)
 			} else {
-				warnf("self-check: cannot read the configuration: %v", err)
+				core.Warnf("self-check: cannot read the configuration: %v", err)
 			}
 			if pause {
 				mg.handOver("self-check", "pausing this node: "+why) // the primary role does not stay on a node that is out of service
 			}
 		},
-		now: time.Now,
+		Now: time.Now,
 	}
-	go sc.run(ctx)
-	web = NewWebServer(mg, st, sysAuth{})
-	mg.webH = web.Handler()
-	ensureReadGroup(dc.Web)
-	web.Apply(dc.Web)
-	defer web.Stop()
+	go sc.Run(ctx)
+	ws = web.NewWebServer(mg, st, web.SysAuth{})
+	mcpE := mcp.NewMCPEndpoint(ws) // /mcp on the GUI port
+	mg.webH = ws.Handler()
+	web.EnsureReadGroup(dc.Web)
+	ws.Apply(dc.Web)
+	defer ws.Stop()
+	mcpE.Start() // /mcp on every gateway address (ntp.mcp_port)
+	defer mcpE.Stop()
 	mg.OnConfigLoaded(dc) // first history entry, cluster listener
 	defer mg.cl.Stop()
 	go mg.cl.Run(ctx)
 	go func() {
 		select {
 		case <-ctx.Done():
-		case <-time.After(bootConfirmAfter):
-			mg.upd.GuardConfirm(mg.cl.selfAddrForEvents())
+		case <-time.After(core.BootConfirmAfter):
+			mg.upd.GuardConfirm(mg.cl.SelfAddrForEvents())
 		}
 	}()
 	go certExpiryWatch(ctx, mg)
-	w := NewConfigWatcher(confFile, func() { reload() })
+	w := core.NewConfigWatcher(confFile, func() { reload() })
 	if err := w.Start(ctx); err != nil {
-		warnf("config watch unavailable: %v — edits need a restart", err)
+		core.Warnf("config watch unavailable: %v — edits need a restart", err)
 	}
 
-	infof("ntpdir running — %d group(s), watching %s", len(dc.Groups), confFile)
+	core.Infof("ntpdir running — %d group(s), watching %s", len(dc.Groups), confFile)
 	if cpuProcs > 0 {
-		infof("CPU limit of %.2f in this cgroup: using %d scheduler threads instead of %d", cpuQuota, cpuProcs, runtime.NumCPU())
+		core.Infof("CPU limit of %.2f in this cgroup: using %d scheduler threads instead of %d", cpuQuota, cpuProcs, runtime.NumCPU())
 	}
 	if memLimit > 0 {
-		infof("memory: garbage collector soft limit %d MiB", memLimit>>20)
+		core.Infof("memory: garbage collector soft limit %d MiB", memLimit>>20)
 	}
 	<-ctx.Done()
-	infof("Shutdown signal received")
+	core.Infof("Shutdown signal received")
 	st.Stop()
 	done := make(chan struct{})
 	go func() { sup.StopAll(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		warnf("shutdown timed out")
+		core.Warnf("shutdown timed out")
 	}
 	savedStats()
 	if reexec.Load() {
-		web.Stop()
+		ws.Stop()
 		mg.cl.Stop()
-		infof("re-executing %s", exe)
+		core.Infof("re-executing %s", exe)
 		return syscall.Exec(exe, os.Args, os.Environ())
 	}
 	return nil
@@ -656,7 +665,7 @@ func run(dc *DaemonConfig, confFile, sockPath, stateDir string) error {
 func certExpiryWatch(ctx context.Context, mg *Mgmt) {
 	for {
 		if w := mg.certs.ExpiryWarning(); w != "" {
-			warnf("web: %s — replace it under Configure ▸ Web GUI or with ntpdir --tls-install", w)
+			core.Warnf("web: %s — replace it under Configure ▸ Web GUI or with ntpdir --tls-install", w)
 		}
 		select {
 		case <-ctx.Done():
@@ -666,15 +675,12 @@ func certExpiryWatch(ctx context.Context, mg *Mgmt) {
 	}
 }
 
-func fatal(err error)           { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-func fatalf(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...); os.Exit(1) }
-
 // ── CLI views ────────────────────────────────────────────────────────────────
 
 func mustStatus(sock, cmd string) map[string]any {
 	res, err := statusRequest(sock, map[string]any{"cmd": cmd})
 	if err != nil {
-		fatal(err)
+		core.Fatal(err)
 	}
 	return res
 }
@@ -685,9 +691,9 @@ func decodeData(res map[string]any, v any) {
 }
 
 func showNeighbors(sock string) {
-	var rows []SnapshotRow
+	var rows []core.SnapshotRow
 	decodeData(mustStatus(sock, "snapshot"), &rows)
-	peers := peersOnly(rows)
+	peers := core.PeersOnly(rows)
 	if len(peers) == 0 {
 		fmt.Println("No neighbors.")
 		return
@@ -700,30 +706,30 @@ func showNeighbors(sock string) {
 		if p.Preempt {
 			state += " preempt"
 		}
-		fmt.Printf(f, itoa(p.GroupID), p.AF, p.PeerIP, itoa(p.Priority), itoa(p.AfnID),
-			itoa(p.Weight), helloText(p.HelloAvgMS, p.HelloMaxMS), state)
+		fmt.Printf(f, core.Itoa(p.GroupID), p.AF, p.PeerIP, core.Itoa(p.Priority), core.Itoa(p.AfnID),
+			core.Itoa(p.Weight), helloText(p.HelloAvgMS, p.HelloMaxMS), state)
 	}
 }
 
 func showGatewayTable(sock string) {
-	var rows []SnapshotRow
+	var rows []core.SnapshotRow
 	res := mustStatus(sock, "snapshot")
 	decodeData(res, &rows)
-	groups := buildGateways(rows)
+	groups := core.BuildGateways(rows)
 	ipNames := map[string]string{}
 	if nm, ok := res["names"].(map[string]any); ok {
 		for ip, n := range nm {
 			ipNames[ip], _ = n.(string)
 		}
 	}
-	nameMembers(groups, ipNames)
+	core.NameMembers(groups, ipNames)
 	if len(groups) == 0 {
 		fmt.Println("No gateway groups.")
 		return
 	}
 	names := map[int]string{}
-	if res, err := statusRequestTimeout(sock, map[string]any{"cmd": "canvas"}, 10*time.Second); err == nil {
-		var cg []CanvasGateway
+	if res, err := core.StatusRequestTimeout(sock, map[string]any{"cmd": "canvas"}, 10*time.Second); err == nil {
+		var cg []core.CanvasGateway
 		decodeData(res, &cg)
 		for _, c := range cg {
 			names[c.GroupID] = c.Name
@@ -742,8 +748,8 @@ func showGatewayTable(sock string) {
 			if m.Local {
 				hello, flag = "(local)", " *"
 			}
-			fmt.Printf("%-18s %-40s %-5d %-5d %-7d %-8s %-10s %-13s %s\n", orDefault(m.Name, "-")+flag, m.IP, m.Priority,
-				m.Slot, m.Weight, m.Role, strings.ToUpper(m.State), hello, orDefault(m.VMAC, "-"))
+			fmt.Printf("%-18s %-40s %-5d %-5d %-7d %-8s %-10s %-13s %s\n", core.OrDefault(m.Name, "-")+flag, m.IP, m.Priority,
+				m.Slot, m.Weight, m.Role, strings.ToUpper(m.State), hello, core.OrDefault(m.VMAC, "-"))
 		}
 		fmt.Println()
 	}
@@ -758,36 +764,36 @@ func showNTPTable(sock string) {
 	}
 	var d struct {
 		Pools []struct {
-			Key     int          `json:"key"`
-			Name    string       `json:"name"`
-			Groups  []int        `json:"groups"`
-			Servers []ServerStat `json:"servers"`
-			UsingFB bool         `json:"using_fallback"`
-			FailThr int          `json:"fail_threshold"`
-			MaxStr  int          `json:"max_stratum"`
-			MaxOff  int          `json:"max_offset_ms"`
-			MaxRD   int          `json:"max_root_distance_ms"`
-			MaxRTT  int          `json:"max_rtt_ms"`
+			Key     int               `json:"key"`
+			Name    string            `json:"name"`
+			Groups  []int             `json:"groups"`
+			Servers []core.ServerStat `json:"servers"`
+			UsingFB bool              `json:"using_fallback"`
+			FailThr int               `json:"fail_threshold"`
+			MaxStr  int               `json:"max_stratum"`
+			MaxOff  int               `json:"max_offset_ms"`
+			MaxRD   int               `json:"max_root_distance_ms"`
+			MaxRTT  int               `json:"max_rtt_ms"`
 		} `json:"pools"`
-		Listeners []string    `json:"listeners"`
-		Chrony    ChronyState `json:"chrony"`
-		Roll      string      `json:"chrony_roll"`
-		Stats     ServerStats `json:"server_stats"`
-		Allowed   int         `json:"allowed_clients"`
-		Rate      int         `json:"client_rate"`
-		Burst     int         `json:"client_burst"`
-		Action    string      `json:"client_action"`
+		Listeners []string         `json:"listeners"`
+		Chrony    core.ChronyState `json:"chrony"`
+		Roll      string           `json:"chrony_roll"`
+		Stats     core.ServerStats `json:"server_stats"`
+		Allowed   int              `json:"allowed_clients"`
+		Rate      int              `json:"client_rate"`
+		Burst     int              `json:"client_burst"`
+		Action    string           `json:"client_action"`
 	}
 	decodeData(res, &d)
 	c := d.Chrony
 	fmt.Println("time: " + time.Now().UTC().Format("2006-01-02 15:04:05") + " UTC")
 	switch {
 	case !c.Running:
-		fmt.Println("chrony: not running (" + orDefault(c.Err, "no answer") + "); this node cannot serve NTP; in a container, run the installer again so chrony starts with -x")
+		fmt.Println("chrony: not running (" + core.OrDefault(c.Err, "no answer") + "); this node cannot serve NTP; in a container, run the installer again so chrony starts with -x")
 	case !c.Synced:
-		fmt.Println("chrony: running, not synchronised yet (" + orDefault(c.Leap, "no source") + ")")
+		fmt.Println("chrony: running, not synchronised yet (" + core.OrDefault(c.Leap, "no source") + ")")
 	default:
-		fmt.Printf("chrony: synchronised, stratum %d, to %s, system clock %+.3f ms off, root delay %.2f ms\n", c.Stratum, orDefault(c.Ref, "-"), c.OffsetMS, c.RootDelay)
+		fmt.Printf("chrony: synchronised, stratum %d, to %s, system clock %+.3f ms off, root delay %.2f ms\n", c.Stratum, core.OrDefault(c.Ref, "-"), c.OffsetMS, c.RootDelay)
 	}
 	if d.Roll != "" {
 		fmt.Println("chrony restart (port or rate limit changed): " + d.Roll)
@@ -814,14 +820,14 @@ func showNTPTable(sock string) {
 	for _, p := range d.Pools {
 		who := "shared servers"
 		if p.Key != 0 {
-			who = "gateway " + itoa(p.Key)
+			who = "gateway " + core.Itoa(p.Key)
 			if p.Name != "" {
 				who += " (" + p.Name + ")"
 			}
 		}
 		var gl []string
 		for _, g := range p.Groups {
-			gl = append(gl, itoa(g))
+			gl = append(gl, core.Itoa(g))
 		}
 		used := ""
 		if len(gl) > 0 {
@@ -844,7 +850,7 @@ func showNTPTable(sock string) {
 			}
 			stratum, offset := "-", "-"
 			if t := s.Time; t != nil {
-				stratum, offset = itoa(t.Stratum), fmt.Sprintf("%+.2f", t.OffsetMS)
+				stratum, offset = core.Itoa(t.Stratum), fmt.Sprintf("%+.2f", t.OffsetMS)
 			}
 			addr := s.Addr
 			if s.Fallback {
@@ -853,8 +859,8 @@ func showNTPTable(sock string) {
 					state = "silent"
 				}
 			}
-			in := orDefault(s.Chrony, "no")
-			fmt.Printf(f, orDefault(s.Name, "-"), addr, state, stratum, offset, fmt.Sprintf("%.2f", s.EWMAMS), in,
+			in := core.OrDefault(s.Chrony, "no")
+			fmt.Printf(f, core.OrDefault(s.Name, "-"), addr, state, stratum, offset, fmt.Sprintf("%.2f", s.EWMAMS), in,
 				strconv.FormatUint(s.Successes, 10), strconv.FormatUint(s.Failures, 10), s.LastError)
 		}
 	}
@@ -900,7 +906,7 @@ func yn(b bool) string {
 }
 
 func interactiveConfigure(path string) error {
-	dc, err := loadConfig(path)
+	dc, err := core.LoadConfig(path)
 	if err != nil {
 		return err
 	}
@@ -912,8 +918,8 @@ func interactiveConfigure(path string) error {
 	fmt.Printf("\nCurrently %d group(s) configured.\n", len(dc.Groups))
 	n := p.askInt("How many groups?", len(dc.Groups))
 	for len(dc.Groups) < n {
-		g := newGatewayGroup()
-		g.GroupID = firstGroupID + len(dc.Groups)
+		g := core.NewGatewayGroup()
+		g.GroupID = core.FirstGroupID + len(dc.Groups)
 		dc.Groups = append(dc.Groups, g)
 	}
 	if n < len(dc.Groups) && n >= 0 {
@@ -932,7 +938,7 @@ func interactiveConfigure(path string) error {
 		g.MaxAFNs = p.askInt("Max active forwarders (1-255)", g.MaxAFNs)
 		fmt.Println("    LB methods: roundrobin, weighted, hostpinned, failover")
 		for {
-			m, err := parseLB(p.ask("LB method", g.LBMethod.String()))
+			m, err := core.ParseLB(p.ask("LB method", g.LBMethod.String()))
 			if err == nil {
 				g.LBMethod = m
 				break
@@ -954,7 +960,7 @@ func interactiveConfigure(path string) error {
 	if err := dc.Validate(); err != nil {
 		return fmt.Errorf("not saved: %w", err)
 	}
-	if err := dc.save(path); err != nil {
+	if err := dc.Save(path); err != nil {
 		return err
 	}
 	fmt.Printf("\nConfiguration saved to %s\n", path)

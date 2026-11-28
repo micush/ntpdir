@@ -1,11 +1,15 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"ntpdir/internal/core"
+)
 
 func TestPauseScopeGatewayAndServer(t *testing.T) {
 	dc := pauseTestConfig()
 	ed := func(kind, action, scope string) error {
-		_, err := applyCanvasEdit(dc, canvasEdit{Action: action, Kind: kind, Group: 1, Server: "192.0.2.1:123", Scope: scope})
+		_, err := applyCanvasEdit(dc, core.CanvasEdit{Action: action, Kind: kind, Group: 1, Server: "192.0.2.1:123", Scope: scope})
 		return err
 	}
 	// gateway: default node, all is shared
@@ -27,29 +31,5 @@ func TestPauseScopeGatewayAndServer(t *testing.T) {
 	}
 	if err := dc.Validate(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestPauseScopeEffectiveLiveShared(t *testing.T) {
-	dc := pauseTestConfig()
-	dc.PausedServersHere = []string{"192.0.2.2:123"}
-	if err := dc.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	eff := dc.effective()
-	if eff.NTP.serverPausedScope("192.0.2.2:123") != "node" {
-		t.Fatal("effective config lost the node-local pause")
-	}
-	live := eff.NTP.live()
-	if len(live.Servers) != 1 || live.Servers[0] != "192.0.2.1:123" {
-		t.Fatalf("live servers: %v", live.Servers)
-	}
-	// the node-local list is never replicated; the shared one is
-	if sharedOf(dc).hash() != sharedOf(pauseTestConfig()).hash() {
-		t.Fatal("node-local pauses changed the shared hash")
-	}
-	dc.NTP.PausedServers = []string{"192.0.2.2:123"}
-	if sharedOf(dc).hash() == sharedOf(pauseTestConfig()).hash() {
-		t.Fatal("shared server pause not replicated")
 	}
 }

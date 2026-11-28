@@ -1,5 +1,124 @@
 # Changelog
 
+## [v241] - 2026-11-28 — the web GUI is no longer served on the gateway addresses
+
+### Changed
+- **The GUI refuses a connection that arrives on a gateway address.** It closes the connection before TLS, as FileDirector, FlowDirector, LogDirector and Network Director already do. The refused addresses are:
+  - the VIPs, the further shared addresses and the anycast addresses of every gateway in the configuration, including one that is paused or not served on the node;
+  - AnyName's (dnsdir's) addresses that a piggyback gateway answers NTP on.
+  
+  Those addresses face NTP clients, often the whole network, so the sign-in page and the API should not be reachable there. Only `/mcp` answers on them, on its own listener (v240). The GUI, its API and `/mcp` on the GUI port are reached on each node's own address.
+- **Upgrade note:** anyone who opened the GUI through a VIP or an anycast address must now use a node's own address. With a bare-port `web.listen` (the default `:12380`) the GUI used to answer on every address the node held, gateway addresses included.
+- If `web.listen` names a gateway address, the log warns at start that the GUI refuses every connection there. The warning comes before the bind, so it shows whether or not the node holds that address.
+- Help (Configure: Web GUI ▸ Listen address), the CLI help, README and CLAUDE.md say so.
+
+### Verified
+- gofmt, build, `go vet` with and without cgo, all tests with the race detector and without cgo, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` of every GUI script.
+- New tests:
+  - a blocked connection is closed;
+  - every kind of gateway address is refused (VIP, IPv6 VIP, further address, anycast, a paused gateway's, dnsdir's under a piggyback gateway, an IPv4-mapped form), and the node's own addresses are not;
+  - a real GUI on a bare port answers on 127.0.0.1 and refuses the gateway address 127.0.0.2.
+- **Three daemons, each in its own network namespace, with the default `web.listen` `:12380`, clustered with the gateway 10.0.0.100/24 (node 1 the AGC) and the anycast address 10.9.9.9:**
+  - the GUI answered on each node's own address and on 127.0.0.1;
+  - it refused the VIP (`/` and `/api/session`) and the anycast address, from outside and from the AGC itself;
+  - `/mcp` answered on the VIP and the anycast address (port 443) and on a node's own GUI port;
+  - all 24 pages opened, light and dark, with a PAM sign-in and no script errors.
+- With `web.listen` set to the VIP, the start-up warning is logged. It comes before the bind, so it also shows on a node that does not hold the address, where the GUI then cannot start.
+- Not verified: anycast over BGP (no BGP peer; the anycast address was put on the node by hand).
+
+## [v240] - 2026-11-28 — MCP answers on the gateway addresses
+
+### Changed
+- **Every node now also answers MCP on every address its gateways carry:** the VIPs, the further shared addresses and the anycast addresses. The port is 443 by default and is set by `mcp_port` in the shared `ntp` block (Configure ▸ Monitoring ▸ MCP ▸ Port). A client pointed at `https://VIP/mcp` keeps working when a node is down. FileDirector, FlowDirector, LogDirector and Network Director already work this way.
+  - The listener serves `/mcp` and nothing else: the page, the API, the scripts and `/metrics` all answer 404 there. The access list and keys are the same as before.
+  - The listeners are bound with `IP_FREEBIND`, so they are ready before an address moves to the node. They follow the configuration every few seconds. A gateway that is paused on the node, paused everywhere, or not served by the node gets no listener.
+  - **A piggyback gateway gets none.** Its addresses belong to AnyName DNS Director, which runs its own MCP listener on them.
+  - `/mcp` on each node's GUI port works as before.
+- **NTP never depends on these listeners.** This is where ntpdir differs from the other products. There MCP is the service, and a node withdraws its anycast addresses when its listener fails. Here, a listener that cannot be bound (the port is taken, or the certificate fails) is logged as an error that says NTP is not affected, and it is shown in red text on the MCP card. The node keeps its VIPs and its anycast addresses.
+- **The MCP card lists where `/mcp` answers on the node:** each gateway address, then the GUI port. Any address it cannot listen on appears in red text with the reason. The data comes from the new `GET /api/mcp/listeners` route, which can be relayed to another node like the other status routes.
+- **Checks on `ntp.mcp_port`:** it must be 1–65535. Set explicitly, it must differ from the GUI's port. When it is left at 443 and the GUI already uses 443, the configuration still loads (so an upgrade never fails because of this), and the MCP card says once that the listeners cannot start and why.
+- Help (Configure: MCP: the new Port field, and the examples now use `https://VIP/mcp`), README and CLAUDE.md.
+
+### Verified
+- gofmt, build, `go vet` with and without cgo, all tests with the race detector and without cgo, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` of every GUI script.
+- New tests:
+  - the listeners serve the VIP and the anycast address but not a piggyback gateway's address, and serve nothing but `/mcp`;
+  - they close when the gateway is paused on the node;
+  - the GUI on the same port gives one clear failure;
+  - the port is checked.
+- **Three daemons, each in its own network namespace, clustered with the gateway 10.0.0.100/24 and the anycast address 10.9.9.9:**
+  - every node listened on both addresses;
+  - `initialize`, `list_nodes` and a write (`set_label`, which reached every node) worked through the VIP;
+  - `/`, `/api/session`, `/app/core.js` and `/metrics` gave 404 on the VIP, and `/mcp` on the GUI port still answered;
+  - the anycast address answered from the node holding it.
+- **Failover:** node 3 was the AGC of the gateway while its listener could not bind. It stayed AGC, and kept the VIP and its anycast address. Then node 3 was killed. Node 2 won the election and answered MCP on the VIP at once.
+- **The port changed cluster-wide** through MCP (`edit_config`, to 8443) and back through the GUI (to 443, dropped from the file as the default). Every node moved its listeners, and the node where the port was taken logged it and showed it in red text. The MCP card was checked in light and dark Chromium. All 24 pages opened in both themes with no script errors.
+
+### Not verified
+- Serving NTP and announcing anycast over BGP, since the sandbox has no chrony and no BGP peer. The anycast address was put on the node by hand. None of that code changed.
+- A rolling upgrade (the updater did not change since v238).
+
+## [v239] - 2026-11-28 — a stray backup file is removed
+
+### Removed
+- `source/dnsreg.go.orig`, a leftover backup copy of `dnsreg.go` that had been in the tree since before v237. Go never compiled it, so nothing in the program changes. Removed with the owner's approval.
+
+### Verified
+- gofmt, build, `go vet` with and without cgo, all 749 tests with the race detector and without cgo, cross-builds for amd64, arm64, arm, 386 and riscv64, and `node --check` of every GUI script.
+- A daemon built from this tree reports v239 (`--version`), starts, and accepts a PAM sign-in on the GUI.
+- The first race-detector run of the `ntpdir` package failed once; four reruns passed, and no code changed, so it was a timing flake in an existing test.
+
+### Not verified
+- Nothing else: no code changed.
+
+## [v238] - 2026-11-28 — the Go code is split into packages, and the GUI into one script per page
+
+### Changed
+- **The Go code is now five packages instead of one.** Before, about 270 files were one `package main`, where any file could reach into any other. Now each package imports only the ones below it:
+  - `internal/core`: configuration, the gateway engines, BGP, OSPF, SNMP, LLDP, the NTP service (chrony, its servers and pools, the self-check, query statistics, server history), the supervisor, certificates, backups, updates, captures and shared helpers (28,157 lines, 431 tests).
+  - `internal/cluster`: the signed, pinned node channel, joining, the election, shared settings, rolling updates and the server history across the nodes (5,678 lines, 61 tests).
+  - `internal/web`: the management GUI, sign-in, sessions and the relay (3,022 lines, 21 tests).
+  - `internal/mcp`: the MCP endpoint and its 17 tools (1,330 lines, 3 tests).
+  - `main` in `source/`: the CLI, the management layer (`Mgmt`), the status server, alerts and the scheduler (233 tests that need a whole node).
+- **Unlike FlowDirector and LogDirector there is no separate collector package.** Serving NTP is what the gateway engines do, and the supervisor drives it, so it lives in `core`.
+- **Lower packages no longer reach up.** Before the move, each place where lower code used higher code was replaced with an interface or a hook. These are the same as in FileDirector v120, FlowDirector v57, LogDirector v52 and Network Director v250:
+  - the cluster uses `ClusterHost`, which `Mgmt` fills in; the rolling chrony restart is part of it (`ChronyRollTick`, `ChronyRollLabel`);
+  - the web server uses `WebHost` and `StatusHost`;
+  - the layers above hand the cluster what they answer on the cluster port (`Cluster.SetRoutes`; `Mgmt` gives `/cluster/proxy`);
+  - the gateway and anycast uptime bookkeeping moved into the cluster.
+- **MCP has its own endpoint type.** ntpdir answers MCP only on `/mcp` of the GUI port; it has none of the gateway-address MCP listeners of the newer products. The handler is now `mcpEndpoint` in `internal/mcp`, which attaches itself to the web server with `SetMCP`, instead of a method of the web server. Nothing changed for a caller.
+- **How the move was done.** A tool driven by the type checker moved each declaration, exported the 630 names used across packages, and qualified every use. Struct fields that became exported got `json:"-"`, so no JSON reply, config file or cluster message changed. Some names were changed ahead of the move, because exporting them would have clashed with a name already there:
+  - the functions `clockReading` and `clockSpread` are now `readNodeClock` and `nodeClockSpread` (the types are `ClockReading` and `ClockSpread`);
+  - the chrony manager's field `state` is now `reading` (it has a method `State`).
+- `go:embed` cannot reach above its directory, so `embed.go` in `source/` embeds `webui/` and `VERSION` and hands them down.
+- **The list of API routes that the MCP tool `list_api` shows** is now `core.McpRoutes` in `internal/core/apiroutes.go`. `TestAPIRoutesListed` (in `internal/mcp`; `NTPDIR_UPDATE_ROUTES=1` rewrites it) now reads the routes from every package. The list is the same 119 routes as before.
+- **`webui/app.js` (6,340 lines) is now 22 scripts in `webui/app/`:**
+  - `core.js` holds what every page uses: state, the API, the drawing helpers, the shell and sign-in.
+  - There is one file per page: `ntp.js` (Monitor ▸ NTP), `stats.js` (Statistics), `topology.js`, `gateways.js`, `settings.js`, `capture.js` and the rest.
+  - `boot.js` comes last.
+  - They are classic scripts sharing one scope, in the same order as before, so nothing runs differently.
+  - The server answers `/app/<name>.js` with the version filled in for the reload-after-upgrade check; `/app.js` is gone.
+- Tests that read the GUI's source (help coverage, hints, the weak-key list, the default servers of a new gateway) now read the scripts `index.html` loads. The metrics test reads both files named `metrics.go`.
+- CLAUDE.md describes the new layout and how to add a page. It also gets the rule the other products already have: never delete a file in a release, empty it instead.
+
+### Emptied (kept, never deleted)
+- 147 `.go` files in `source/` whose code moved into `internal/` now hold only `package main` and a comment naming where the code went. `webui/app.js` is emptied the same way. They are kept so a tree copied over an older one still builds.
+
+### Verified
+- gofmt, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./...` and `CGO_ENABLED=0 go test ./...`, builds for linux amd64, arm64, arm, 386 and riscv64. The same 749 tests ran before and after the split.
+- `node --check` of every script, plus an eslint pass over the 22 scripts, each seeing what the others declare: no undefined or twice-declared name.
+- **Three real daemons with real PAM**, joined into a cluster:
+  - on a replica, MCP `initialize` and `tools/list` (17 tools) worked, and every tool that needs no argument answered (`get_ntp` with the expected "no NTP server is defined");
+  - `get_query_stats`, `get_server_stats` and `get_node_status` aimed at other nodes worked, and `get_server_stats` of a gateway asked the other nodes over `/cluster/hist`;
+  - an edit of the shared settings saved on a replica reached all three nodes, recorded as `fdtest (via 127.0.0.1:24032)`;
+  - a request relayed through `/api/proxy` to another node worked;
+  - `--cluster-promote` worked;
+  - `--update-upload` and `--update-push all` of this tree, numbered one higher for the test: every node built the new layout from source, restarted and confirmed it, and MCP worked afterwards.
+- **Chromium, light and dark:** all 24 pages load with no script error, every `/app/` script loads, and the help panel opens.
+
+### Not verified
+- NTP being served. The test host has no chrony, so no node served time and the statistics were empty. The NTP code moved but did not change.
+
 ## [v237] - 2026-11-26 — BGP: AS Prepend from 0 to 8, and BFD on or off
 
 ### Changed

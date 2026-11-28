@@ -8,114 +8,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"ntpdir/internal/cluster"
+	"ntpdir/internal/core"
 )
-
-// The canvas is a picture of the configuration: one circle per gateway group
-// (its shared address) and a square under it per NTP server.  Both the web GUI and the
-// CLI (--canvas) show the same view built here, with the same colours:
-//
-//	ok    green   working
-//	warn  yellow  degraded (works, but something underneath it does not)
-//	bad   red     down
-//	idle  grey    not known yet (not applied, or not probed yet)
-type CanvasServer struct {
-	Addr   string  `json:"addr"`
-	Name   string  `json:"name,omitempty"` // optional label shown instead of the address
-	Status string  `json:"status"`
-	Detail string  `json:"detail"`
-	MS     float64 `json:"ms"`
-	Rank   int     `json:"rank"`
-	// Time is what the server's last answer said about its clock; absent until it has answered once.
-	Time        *TimeStat `json:"time,omitempty"`
-	Falseticker bool      `json:"falseticker,omitempty"`
-	Uptime      *UpInfo   `json:"uptime,omitempty"`
-	Paused      string    `json:"paused,omitempty"` // "node" or "all" when the server is paused
-	// Chrony is chrony's mark for the server when it is one of this node's sources: * selected, + combined (those two are the ones the
-	// time comes from), - not combined, ? unreachable, x falseticker, ~ too variable.
-	Chrony string `json:"chrony,omitempty"`
-}
-
-// CanvasFamily is the state of one address family of a gateway (a gateway with
-// both an IPv4 and an IPv6 address runs one engine per family).
-type CanvasFamily struct {
-	AF     string `json:"af"` // v4 | v6
-	VIP    string `json:"vip"`
-	Status string `json:"status"`
-	Detail string `json:"detail"`
-}
-
-type CanvasGateway struct {
-	Name      string `json:"name"`
-	GroupID   int    `json:"group_id"`
-	Interface string `json:"interface"`
-	WeakKey   bool   `json:"weak_key,omitempty"` // the gateway's HMAC key is well known or short (gkey.go)
-	// Piggyback marks the gateway that answers on dnsdir's addresses (piggyback.go); it has no address or interface of its own.
-	Piggyback bool `json:"piggyback,omitempty"`
-	// PiggybackVIP4 and PiggybackVIP6 are the shared addresses of the dnsdir gateway this one mirrors: what the circle shows.
-	PiggybackVIP4   string         `json:"piggyback_vip4,omitempty"`
-	PiggybackVIP6   string         `json:"piggyback_vip6,omitempty"`
-	PiggybackShared []string       `json:"piggyback_shared,omitempty"`
-	VIP4            string         `json:"vip4"`
-	VIP6            string         `json:"vip6"`
-	Anycast         []AnycastState `json:"anycast,omitempty"`
-	Status          string         `json:"status"`
-	Detail          string         `json:"detail"`
-	Families        []CanvasFamily `json:"families"`
-	// Vmac is the last virtual-MAC test on this node (see vmactest.go); absent until one has run.
-	Vmac *VmacResult `json:"vmac,omitempty"`
-	// LB is the load-balancing settings this gateway runs with; LBOwn says they are its own rather than Settings'.
-	LB      LBConfig       `json:"lb"`
-	LBOwn   bool           `json:"lb_own"`
-	Servers []CanvasServer `json:"servers"`
-	// Fallback are the servers used only while every one of Servers is down; UsingFallback says they are in use now.
-	Fallback      []string `json:"fallback"`
-	UsingFallback bool     `json:"using_fallback,omitempty"`
-	// FallbackDown are the fallback servers that did not answer their last probe (they still count as up).
-	FallbackDown []string       `json:"fallback_down,omitempty"`
-	Members      []CanvasMember `json:"members"`
-	Paused       bool           `json:"paused"`
-	// NodePaused says the pause comes from the whole node being paused, not from this gateway.
-	NodePaused bool `json:"node_paused,omitempty"`
-	// PausedScope says where this gateway is paused by its own setting: "all" (every node) or "node" (this one).
-	PausedScope string `json:"paused_scope,omitempty"`
-	// Excluded says this node has been removed from the gateway (shared setting); ExcludedNodes lists the node IDs removed.
-	// ClusterStatus / ClusterDetail are the gateway's state for the whole cluster, from its nodes (the sidebar's dot): the same
-	// whichever node is asked.  Absent without a cluster, where Status is it.
-	ClusterStatus string `json:"cluster_status,omitempty"`
-	ClusterDetail string `json:"cluster_detail,omitempty"`
-	// ClusterUpSec is how long the gateway has been served without a break by the cluster as a whole (see clusterUpSec).
-	ClusterUpSec int64 `json:"cluster_up_sec,omitempty"`
-	// Via names the node whose picture of the gateway this is, when this node does not serve it itself (see viaServing).
-	Via           string   `json:"via,omitempty"`
-	ViaAddr       string   `json:"via_addr,omitempty"`
-	Excluded      bool     `json:"excluded,omitempty"`
-	ExcludedNodes []string `json:"excluded_nodes,omitempty"`
-	Uptime        *UpInfo  `json:"uptime,omitempty"`
-	// Nodes are the cluster's nodes and how each stands for this gateway (empty without a cluster); this node first.
-	Nodes []CanvasNode `json:"nodes,omitempty"`
-}
-
-// CanvasMember is one cluster node currently serving the gateway: it holds an
-// address-forwarding slot (AFN) and is still sending hellos.
-type CanvasMember struct {
-	// ViaLocal marks the entry of the node whose picture this is, in a gateway the signed-in node does not serve (Local is
-	// cleared there, as it would point at the signed-in node)
-	ViaLocal bool   `json:"via_local,omitempty"`
-	IP       string `json:"ip"`
-	Local    bool   `json:"local"`
-	AGC      bool   `json:"agc"`
-	// AGCAFs is the address families this node is the controller for ("v4", "v6" or "v4+v6"), empty when it is not.  A
-	// dual-stack gateway elects its controllers separately, so they may be two nodes.
-	AGCAFs string `json:"agc_afs,omitempty"`
-	AfnID  int    `json:"afn_id"`
-	Weight int    `json:"weight"`
-	AFs    string `json:"afs"`
-}
 
 // membersOf lists the nodes serving group gid, one entry per node even when
 // both address families are running.
-func membersOf(rows []SnapshotRow, gid int) []CanvasMember {
-	out := []CanvasMember{}
+func membersOf(rows []core.SnapshotRow, gid int) []core.CanvasMember {
+	out := []core.CanvasMember{}
 	idx := map[string]int{}
 	for _, r := range rows {
 		if r.GroupID != gid || r.AfnID == 0 || r.State == "expired" || r.PeerIP == "" {
@@ -125,7 +26,7 @@ func membersOf(rows []SnapshotRow, gid int) []CanvasMember {
 		if !ok {
 			i = len(out)
 			idx[r.PeerIP] = i
-			out = append(out, CanvasMember{IP: r.PeerIP, Local: r.Local, AfnID: r.AfnID, Weight: r.Weight})
+			out = append(out, core.CanvasMember{IP: r.PeerIP, Local: r.Local, AfnID: r.AfnID, Weight: r.Weight})
 		}
 		if out[i].AFs != "" {
 			out[i].AFs += "+"
@@ -150,16 +51,16 @@ func membersOf(rows []SnapshotRow, gid int) []CanvasMember {
 // when two nodes share a host name); members with the same name are one node.  An address that is not in the map stays
 // its own member.  The IPv4 address is kept as the member's address (the node's addresses on the Nodes page are
 // matched against it), and the families are joined.
-func mergeFamilyMembers(gs []CanvasGateway, names map[string]string) {
+func mergeFamilyMembers(gs []core.CanvasGateway, names map[string]string) {
 	for i := range gs {
 		ms := gs[i].Members
 		if len(ms) < 2 {
 			continue
 		}
-		out := make([]CanvasMember, 0, len(ms))
+		out := make([]core.CanvasMember, 0, len(ms))
 		at := map[string]int{}
 		for _, m := range ms {
-			name := names[normIP(m.IP)]
+			name := names[core.NormIP(m.IP)]
 			if name == "" {
 				out = append(out, m)
 				continue
@@ -181,7 +82,7 @@ func mergeFamilyMembers(gs []CanvasGateway, names map[string]string) {
 			o.Local = o.Local || m.Local
 			o.AGC = o.AGC || m.AGC
 			for _, af := range strings.Split(m.AGCAFs, "+") {
-				if af != "" && !containsStr(strings.Split(o.AGCAFs, "+"), af) {
+				if af != "" && !core.ContainsStr(strings.Split(o.AGCAFs, "+"), af) {
 					if o.AGCAFs != "" {
 						o.AGCAFs += "+"
 					}
@@ -196,13 +97,13 @@ func mergeFamilyMembers(gs []CanvasGateway, names map[string]string) {
 
 // buildCanvas combines the running configuration with what the engines and
 // the probe pools currently report.
-func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []CanvasGateway {
-	out := make([]CanvasGateway, 0, len(dc.Groups))
-	chronyNow := chrony.State()
+func buildCanvas(dc *core.DaemonConfig, rows []core.SnapshotRow, pools []core.PoolInfo) []core.CanvasGateway {
+	out := make([]core.CanvasGateway, 0, len(dc.Groups))
+	chronyNow := core.Chrony.State()
 	for i := range dc.Groups {
 		g := &dc.Groups[i]
-		cg := CanvasGateway{Name: g.Name, Piggyback: g.Piggyback, GroupID: g.GroupID, Interface: g.Interface, VIP4: g.VIP4, VIP6: g.VIP6,
-			Servers: []CanvasServer{}, Fallback: []string{}, Families: []CanvasFamily{}, Members: membersOf(rows, g.GroupID), Paused: g.Paused, NodePaused: dc.nodePausedNow(), ExcludedNodes: append([]string(nil), g.ExcludedNodes...), WeakKey: isWeakKey(g.Key)}
+		cg := core.CanvasGateway{Name: g.Name, Piggyback: g.Piggyback, GroupID: g.GroupID, Interface: g.Interface, VIP4: g.VIP4, VIP6: g.VIP6,
+			Servers: []core.CanvasServer{}, Fallback: []string{}, Families: []core.CanvasFamily{}, Members: membersOf(rows, g.GroupID), Paused: g.Paused, NodePaused: dc.NodePausedNow(), ExcludedNodes: append([]string(nil), g.ExcludedNodes...), WeakKey: core.IsWeakKey(g.Key)}
 
 		if g.Piggyback {
 			cg.PiggybackShared = append([]string(nil), g.DNSDirShared...)
@@ -215,11 +116,11 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 			}
 		}
 
-		stats := map[string]ServerStat{}
-		var cfg NTPConfig
+		stats := map[string]core.ServerStat{}
+		var cfg core.NTPConfig
 		{
 			var key int
-			key, cfg = dc.poolFor(g)
+			key, cfg = dc.PoolFor(g)
 			for _, p := range pools {
 				if p.Key == key {
 					for _, s := range p.Pool.Snapshot() {
@@ -228,11 +129,11 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 				}
 			}
 			for _, addr := range cfg.Servers {
-				cs := CanvasServer{Addr: addr, Name: cfg.ServerNames[addr]}
+				cs := core.CanvasServer{Addr: addr, Name: cfg.ServerNames[addr]}
 				st, probed := stats[addr]
 				switch {
-				case cfg.isPaused(addr):
-					cs.Paused = cfg.serverPausedScope(addr)
+				case cfg.IsPaused(addr):
+					cs.Paused = cfg.ServerPausedScope(addr)
 					cs.Status, cs.Detail = "paused", "paused on "+pausedWhere(cs.Paused)+" — not probed or used until resumed"
 				case !probed || st.Successes+st.Failures == 0:
 					cs.Status, cs.Detail = "idle", "waiting for the first probe"
@@ -240,7 +141,7 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 						cs.Detail = "gateway paused on this node — not probed"
 					}
 				case !st.Healthy:
-					cs.Status, cs.Detail = "bad", orDefault(st.LastError, "not answering")
+					cs.Status, cs.Detail = "bad", core.OrDefault(st.LastError, "not answering")
 					cs.Time, cs.Falseticker = st.Time, st.Falseticker
 				default:
 					cs.MS, cs.Rank, cs.Time = st.EWMAMS, st.Rank, st.Time
@@ -249,8 +150,8 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 						cs.Detail = fmt.Sprintf("stratum %d, offset %+.2f ms, round trip %.2f ms", t.Stratum, t.OffsetMS, st.EWMAMS)
 					}
 				}
-				if !cfg.isPaused(addr) {
-					cs.Chrony = chronyNow.stateOf(addr)
+				if !cfg.IsPaused(addr) {
+					cs.Chrony = chronyNow.StateOf(addr)
 					if cs.Status == "ok" && (cs.Chrony == "*" || cs.Chrony == "+") {
 						cs.Detail += " — chrony takes the time from it"
 						if cs.Chrony == "*" {
@@ -308,7 +209,7 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 					answering = true
 				}
 			}
-			cf := CanvasFamily{AF: f.af, VIP: f.vip}
+			cf := core.CanvasFamily{AF: f.af, VIP: f.vip}
 			switch {
 			case !running:
 				cf.Status, cf.Detail = "idle", "not running"
@@ -323,7 +224,7 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 				cf.Status, cf.Detail = "warn", "this node is not serving the gateway yet (state: "+state+")"
 			case !answering:
 				cf.Status, cf.Detail = "warn", "the gateway is up but NTP is not answering yet"
-				if chronyNow.Running && chronyNow.Synced && chrony.tooFar(chronyNow) {
+				if chronyNow.Running && chronyNow.Synced && core.Chrony.TooFar(chronyNow) {
 					cf.Detail = fmt.Sprintf("this node's clock is %+.1f ms off, more than serve_offset_ms: not serving until it is back within the limit", chronyNow.OffsetMS)
 				}
 			case len(cg.Servers) == 0:
@@ -340,13 +241,13 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 		cg.Status, cg.Detail = combineFamilies(cg.Families)
 		if g.Paused {
 			cg.Status, cg.Detail = "paused", "Paused on this node — it is not serving; the other nodes carry on"
-			if dc.nodePausedNow() {
+			if dc.NodePausedNow() {
 				cg.Detail = "This node is paused — it is not serving; the other nodes carry on"
 			}
 			if g.PausedAll {
 				cg.PausedScope = "all"
 				cg.Detail = "Paused on all nodes — none of them serves it until it is resumed"
-			} else if !dc.nodePausedNow() {
+			} else if !dc.NodePausedNow() {
 				cg.PausedScope = "node"
 			}
 			for i := range cg.Families {
@@ -360,9 +261,9 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 				}
 			}
 		}
-		cg.LB = cfg.lbValues()
+		cg.LB = cfg.LbValues()
 		if g.NTP != nil {
-			_, cg.LBOwn = g.NTP.ownLB()
+			_, cg.LBOwn = g.NTP.OwnLB()
 		}
 		out = append(out, cg)
 	}
@@ -373,7 +274,7 @@ func buildCanvas(dc *DaemonConfig, rows []SnapshotRow, pools []poolInfo) []Canva
 // combineFamilies folds the per-family states into the gateway's own: the worst
 // one wins, and a family that is not running while the other is counts as
 // degraded.  The detail names the family when there is more than one.
-func combineFamilies(fs []CanvasFamily) (status, detail string) {
+func combineFamilies(fs []core.CanvasFamily) (status, detail string) {
 	if len(fs) == 0 {
 		return "idle", "no address"
 	}
@@ -408,35 +309,28 @@ func combineFamilies(fs []CanvasFamily) (status, detail string) {
 	return worst, strings.Join(parts, "; ")
 }
 
-// config returns the supervisor's current configuration.
-func (s *Supervisor) config() *DaemonConfig {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dc
-}
-
 // canvasGroups is the picture as the GUI and CLI show it, with the uptimes noted.
-func (s *StatusServer) canvasGroups() []CanvasGateway {
-	groups := buildCanvas(s.sup.config(), s.snapshot(), s.sup.poolList())
-	mergeFamilyMembers(groups, s.ipNames())
-	markWarming(groups, s.sup.warmingGroups())
-	markOffnet(groups, s.sup.offnetGroups())
-	markInactive(groups, s.sup.inactiveGroups())
-	cfg := s.sup.config()
+func (s *StatusServer) CanvasGroups() []core.CanvasGateway {
+	groups := buildCanvas(s.sup.Config(), s.Snapshot(), s.sup.PoolList())
+	mergeFamilyMembers(groups, s.IPNames())
+	markWarming(groups, s.sup.WarmingGroups())
+	markOffnet(groups, s.sup.OffnetGroups())
+	markInactive(groups, s.sup.InactiveGroups())
+	cfg := s.sup.Config()
 	real := map[int]bool{}
 	for _, g := range cfg.Groups {
 		real[g.GroupID] = g.RealMACs
 	}
-	markVmac(groups, real)
+	core.MarkVmac(groups, real)
 	s.markAnycast(groups)
 	markPiggyback(groups)
 	s.markNodes(groups)
-	s.up.annotate(groups, time.Now())
-	storeAnycastLocal(groups)
+	s.up.Annotate(groups, time.Now())
+	cluster.StoreAnycastLocal(groups)
 	if s.mg != nil {
 		for i := range groups {
 			for j := range groups[i].Anycast {
-				groups[i].Anycast[j].ClusterUpSec = s.mg.anyUpSeconds(groups[i].Anycast[j].Addr)
+				groups[i].Anycast[j].ClusterUpSec = s.mg.cl.AnyUpSeconds(groups[i].Anycast[j].Addr)
 			}
 		}
 	}
@@ -444,13 +338,13 @@ func (s *StatusServer) canvasGroups() []CanvasGateway {
 }
 
 func (s *StatusServer) canvasView() map[string]any {
-	return map[string]any{"ok": true, "data": s.canvasGroups(), "dnsdir": dnsdirInfo()}
+	return map[string]any{"ok": true, "data": s.CanvasGroups(), "dnsdir": core.DnsdirInfo()}
 }
 
 // markAnycast lists each gateway's anycast addresses and whether this node
 // announces them now.
-func (s *StatusServer) markAnycast(groups []CanvasGateway) {
-	cfg := s.sup.config()
+func (s *StatusServer) markAnycast(groups []core.CanvasGateway) {
+	cfg := s.sup.Config()
 	for i := range groups {
 		st := s.sup.AnycastStates(groups[i].GroupID)
 		if st == nil {
@@ -459,30 +353,30 @@ func (s *StatusServer) markAnycast(groups []CanvasGateway) {
 					continue
 				}
 				why := "gateway not running on this node"
-				paused := g.pausedAnycast()
+				paused := g.PausedAnycast()
 				for _, a := range g.ExtraVIPs {
-					st = append(st, AnycastState{Addr: a, Reason: why, Paused: paused[a]})
+					st = append(st, core.AnycastState{Addr: a, Reason: why, Paused: paused[a]})
 				}
 				for _, a := range g.DNSDirVIPs {
-					st = append(st, AnycastState{Addr: a, Reason: why, External: true})
+					st = append(st, core.AnycastState{Addr: a, Reason: why, External: true})
 				}
 			}
 		}
 		switch {
 		case cfg.BGP.Active() || cfg.OSPF.Active():
-			var bp []BGPPeer
+			var bp []core.BGPPeer
 			var bok bool
 			if cfg.BGP.Active() {
-				bp, bok = liveBGPPeers()
+				bp, bok = core.LiveBGPPeers()
 			}
-			var op []OSPFPeer
+			var op []core.OSPFPeer
 			var ook bool
 			if cfg.OSPF.Active() {
-				op, ook = liveOSPFPeers()
+				op, ook = core.LiveOSPFPeers()
 			}
 			for j := range st {
 				if st[j].Up && st[j].Paused == "" && !st[j].External {
-					st[j].Status, st[j].Detail, st[j].BGP = anycastRouteStatus(cfg, st[j].Addr, bp, bok, op, ook)
+					st[j].Status, st[j].Detail, st[j].BGP = core.AnycastRouteStatus(cfg, st[j].Addr, bp, bok, op, ook)
 				}
 			}
 		case cfg.BGP.Configured() || cfg.OSPF.Configured(): // routing is disabled here (Operate ▸ Anycast): nothing is announced
@@ -502,7 +396,7 @@ func (s *StatusServer) markAnycast(groups []CanvasGateway) {
 
 // markWarming shows the gateways this node is holding back until their NTP
 // servers answer, instead of an alarming "not running".
-func markWarming(groups []CanvasGateway, warming map[int]bool) {
+func markWarming(groups []core.CanvasGateway, warming map[int]bool) {
 	const why = "starting — waiting for the NTP servers to answer before this node serves; the other nodes carry on"
 	for i := range groups {
 		if !warming[groups[i].GroupID] {
@@ -517,7 +411,7 @@ func markWarming(groups []CanvasGateway, warming map[int]bool) {
 
 // markInactive shows the gateways that do not run on this host because of dnsdir (or, for the piggyback gateway, because dnsdir
 // is not installed): grey, with the reason.
-func markInactive(groups []CanvasGateway, off map[int]string) {
+func markInactive(groups []core.CanvasGateway, off map[int]string) {
 	for i := range groups {
 		why, ok := off[groups[i].GroupID]
 		if !ok {
@@ -532,7 +426,7 @@ func markInactive(groups []CanvasGateway, off map[int]string) {
 
 // markPiggyback works out the state of the gateway that answers on dnsdir's addresses from its NTP servers and from which of
 // dnsdir's addresses this node holds: it has no election of its own.  Run after the anycast pills are filled in.
-func markPiggyback(groups []CanvasGateway) {
+func markPiggyback(groups []core.CanvasGateway) {
 	for i := range groups {
 		g := &groups[i]
 		if !g.Piggyback || g.Status == "idle" && strings.HasPrefix(g.Detail, "not running here") {
@@ -589,7 +483,7 @@ func markPiggyback(groups []CanvasGateway) {
 
 // markOffnet shows the gateways this node does not run because it has no address
 // in their subnet: grey, with the reason.  The other members are unaffected.
-func markOffnet(groups []CanvasGateway, off map[int]string) {
+func markOffnet(groups []core.CanvasGateway, off map[int]string) {
 	for i := range groups {
 		why, ok := off[groups[i].GroupID]
 		if !ok {
@@ -603,41 +497,10 @@ func markOffnet(groups []CanvasGateway, off map[int]string) {
 	}
 }
 
-// ── editing (CLI: --canvas-add / --canvas-del) ───────────────────────────────
-
-type canvasEdit struct {
-	Action string `json:"action"` // add | del | set | pause | resume | move
-	Kind   string `json:"kind"`   // gateway | server | domain
-	Group  int    `json:"group"`
-	VIP    string `json:"vip"`  // IPv4 (or IPv6) address/prefix
-	VIP6   string `json:"vip6"` // IPv6 address/prefix
-	// RealMACs on | off | "" (unchanged): the gateway runs without virtual MACs on every node (a shared setting)
-	RealMACs string `json:"real_macs"`
-	// load balancing of the gateway's own pool: any of these makes the gateway use its own values (starting from what
-	// it uses now); LB "settings" goes back to following Settings
-	LB            string `json:"lb"`
-	MaxStratum    int    `json:"max_stratum"`
-	MaxRootDist   int    `json:"max_root_distance_ms"`
-	MaxOffset     *int   `json:"max_offset_ms"` // nil = unchanged, 0 = falseticker check off
-	FailThreshold int    `json:"fail_threshold"`
-	Interface     string `json:"interface"`
-	Label         string `json:"label"`   // gateway or server name; "-" clears it
-	Anycast       string `json:"anycast"` // anycast addresses, comma separated; "-" clears them
-	Address       string `json:"address"` // one anycast address (--canvas-add|del|pause|resume anycast)
-	Scope         string `json:"scope"`   // pausing an anycast address: node (this one) or all (every node)
-	Server        string `json:"server"`
-	Pos           int    `json:"pos"` // --canvas-move: the new place in the list, 1 = first
-	// Node names a cluster node for --canvas-add|del node: its address, host name or node ID.  CanvasEdit turns it into
-	// nodeID and lists the cluster's node IDs in members, so the last member cannot be removed.
-	Node    string `json:"node"`
-	nodeID  string
-	members string // the cluster's node IDs, comma separated (a slice would make canvasEdit incomparable)
-}
-
 // lastServerInService reports whether addr is the only server of d that is not paused (on every node or on this one).
-func lastServerInService(d *NTPConfig, pausedHere []string, addr string) bool {
+func lastServerInService(d *core.NTPConfig, pausedHere []string, addr string) bool {
 	for _, sv := range d.Servers {
-		if sv != addr && !containsStr(d.PausedServers, sv) && !containsStr(pausedHere, sv) {
+		if sv != addr && !core.ContainsStr(d.PausedServers, sv) && !core.ContainsStr(pausedHere, sv) {
 			return false
 		}
 	}
@@ -661,7 +524,7 @@ func moveTo[T any](list []T, from, to int) []T {
 
 // setVIPs assigns the shared addresses: vip may be IPv4 or IPv6, vip6 is IPv6.
 // An empty argument leaves that family as it is.
-func setVIPs(g *GroupConfig, vip, vip6 string) {
+func setVIPs(g *core.GroupConfig, vip, vip6 string) {
 	for _, v := range []string{vip, vip6} {
 		if v == "" {
 			continue
@@ -682,7 +545,7 @@ func parseAnycastList(v string) ([]string, error) {
 	}
 	var out []string
 	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
-		n, err := normalizeAnycast(f)
+		n, err := core.NormalizeAnycast(f)
 		if err != nil {
 			return nil, err
 		}
@@ -693,7 +556,7 @@ func parseAnycastList(v string) ([]string, error) {
 
 // setLB applies --max-stratum, --max-root-distance, --max-offset, --fail-threshold (the gateway
 // then uses its own values, starting from the ones it uses now) or --lb settings (back to following Settings).
-func setLB(dc *DaemonConfig, g *GroupConfig, e canvasEdit) (string, error) {
+func setLB(dc *core.DaemonConfig, g *core.GroupConfig, e core.CanvasEdit) (string, error) {
 	have := e.MaxStratum != 0 || e.MaxRootDist != 0 || e.MaxOffset != nil || e.FailThreshold != 0
 	if e.LB != "" && e.LB != "settings" {
 		return "", errors.New("--lb must be settings (to follow Settings again); giving any health value makes the gateway use its own")
@@ -707,15 +570,15 @@ func setLB(dc *DaemonConfig, g *GroupConfig, e canvasEdit) (string, error) {
 		}
 		if g.NTP != nil {
 			g.NTP.LB = nil
-			def := defaultNTP()
-			g.NTP.setLBValues(def.lbValues()) // so an old pool at other values does not count as its own
+			def := core.DefaultNTP()
+			g.NTP.SetLBValues(def.LbValues()) // so an old pool at other values does not count as its own
 		}
 		return "health checks follow Settings", nil
 	}
 	d := ownNTP(dc, g)
-	cur, own := d.ownLB()
+	cur, own := d.OwnLB()
 	if !own {
-		cur = dc.NTP.lbValues()
+		cur = dc.NTP.LbValues()
 	}
 	var parts []string
 	if e.MaxStratum != 0 {
@@ -738,7 +601,7 @@ func setLB(dc *DaemonConfig, g *GroupConfig, e canvasEdit) (string, error) {
 		cur.FailThreshold = e.FailThreshold
 		parts = append(parts, fmt.Sprintf("%d failures before down", e.FailThreshold))
 	}
-	if err := cur.validate(); err != nil {
+	if err := cur.Validate(); err != nil {
 		return "", err
 	}
 	d.LB = &cur
@@ -747,17 +610,17 @@ func setLB(dc *DaemonConfig, g *GroupConfig, e canvasEdit) (string, error) {
 
 // ownPoolFrom is the start of a gateway's own pool: a copy of the shared one, with the load-balancing values back at
 // their defaults, so the gateway keeps following Settings for them until it is given its own.
-func ownPoolFrom(shared NTPConfig) NTPConfig {
-	c := cloneNTP(shared)
-	c.clearNodeWide()
+func ownPoolFrom(shared core.NTPConfig) core.NTPConfig {
+	c := core.CloneNTP(shared)
+	c.ClearNodeWide()
 	c.LB = nil
-	c.setLBValues(defaultNTP().lbValues())
+	c.SetLBValues(core.DefaultNTP().LbValues())
 	return c
 }
 
 // ownNTP makes sure the group has its own NTP pool, copying the shared one the
 // first time.
-func ownNTP(dc *DaemonConfig, g *GroupConfig) *NTPConfig {
+func ownNTP(dc *core.DaemonConfig, g *core.GroupConfig) *core.NTPConfig {
 	if g.NTP == nil {
 		c := ownPoolFrom(dc.NTP)
 		g.NTP = &c
@@ -766,7 +629,7 @@ func ownNTP(dc *DaemonConfig, g *GroupConfig) *NTPConfig {
 }
 
 // setServerName gives a server a name, or clears it with "".
-func setServerName(d *NTPConfig, addr, name string) {
+func setServerName(d *core.NTPConfig, addr, name string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		delete(d.ServerNames, addr)
@@ -781,25 +644,16 @@ func setServerName(d *NTPConfig, addr, name string) {
 	d.ServerNames[addr] = name
 }
 
-func findGroup(dc *DaemonConfig, id int) (*GroupConfig, error) {
-	for i := range dc.Groups {
-		if dc.Groups[i].GroupID == id {
-			return &dc.Groups[i], nil
-		}
-	}
-	return nil, fmt.Errorf("there is no gateway with group number %d (see --canvas)", id)
-}
-
 // applyCanvasEdit changes dc as asked.  The caller validates and saves.
-func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
-	if err := piggybackRefusal(dc, e); err != nil {
+func applyCanvasEdit(dc *core.DaemonConfig, e core.CanvasEdit) (string, error) {
+	if err := core.PiggybackRefusal(dc, e); err != nil {
 		return "", err
 	}
 	switch e.Kind {
 	case "gateway":
 		switch e.Action {
 		case "set":
-			g, err := findGroup(dc, e.Group)
+			g, err := core.FindGroup(dc, e.Group)
 			if err != nil {
 				return "", err
 			}
@@ -855,7 +709,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 				for _, g := range dc.Groups {
 					used[g.GroupID] = true
 				}
-				for id = firstGroupID; used[id] && id < 256; id++ {
+				for id = core.FirstGroupID; used[id] && id < 256; id++ {
 				}
 			}
 			for _, g := range dc.Groups {
@@ -863,7 +717,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 					return "", fmt.Errorf("gateway %d already exists", id)
 				}
 			}
-			g := newGatewayGroup()
+			g := core.NewGatewayGroup()
 			g.GroupID = id
 			g.VIP4, g.VIP6 = "", ""
 			if e.Label != "-" {
@@ -882,28 +736,28 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			} else if len(dc.Groups) > 0 {
 				g.Interface = dc.Groups[0].Interface
 			}
-			d := defaultNTP()
-			d.Servers = newGatewayServers()
+			d := core.DefaultNTP()
+			d.Servers = core.NewGatewayServers()
 			g.NTP = &d
 			dc.Groups = append(dc.Groups, g)
 			msg := fmt.Sprintf("added gateway %d (%s) with the NTP servers %s (remove one with --canvas-del server --group %d --server ADDR)",
-				id, orDefault(e.VIP, e.VIP6), strings.Join(defaultGatewayServers, ", "), id)
+				id, core.OrDefault(e.VIP, e.VIP6), strings.Join(core.DefaultGatewayServers, ", "), id)
 			if e.Server != "" { // one more server in the same step (not again if it is one of the starting ones)
-				if n, err := normalizeServer(e.Server); err == nil && containsStr(d.Servers, n) {
+				if n, err := core.NormalizeServer(e.Server); err == nil && core.ContainsStr(d.Servers, n) {
 					return msg, nil
 				}
-				if _, err := applyCanvasEdit(dc, canvasEdit{Action: "add", Kind: "server", Group: id, Server: e.Server}); err != nil {
+				if _, err := applyCanvasEdit(dc, core.CanvasEdit{Action: "add", Kind: "server", Group: id, Server: e.Server}); err != nil {
 					return "", err
 				}
 				return msg + " and " + e.Server, nil
 			}
 			return msg, nil
 		case "pause", "resume":
-			g, err := findGroup(dc, e.Group)
+			g, err := core.FindGroup(dc, e.Group)
 			if err != nil {
 				return "", err
 			}
-			scope := orDefault(e.Scope, "node") // this node unless said otherwise
+			scope := core.OrDefault(e.Scope, "node") // this node unless said otherwise
 			if scope != "node" && scope != "all" {
 				return "", errors.New("--scope must be node (this node only) or all (every node)")
 			}
@@ -921,7 +775,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			}
 			return fmt.Sprintf("gateway %d resumed on %s", e.Group, where), nil
 		case "del":
-			g, err := findGroup(dc, e.Group)
+			g, err := core.FindGroup(dc, e.Group)
 			if err != nil {
 				return "", err
 			}
@@ -936,12 +790,12 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 		}
 	case "node":
 		if e.Action == "prune" { // the entries of nodes that have left the cluster, from one gateway (group) or all (0)
-			if e.members == "" {
+			if e.Members == "" {
 				return "", errors.New("the cluster's nodes are not known here, so nothing is taken as having left")
 			}
-			members := strings.Split(e.members, ",")
+			members := strings.Split(e.Members, ",")
 			if e.Group != 0 {
-				if _, err := findGroup(dc, e.Group); err != nil {
+				if _, err := core.FindGroup(dc, e.Group); err != nil {
 					return "", err
 				}
 			}
@@ -953,7 +807,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 				}
 				var kept []string
 				for _, id := range g.ExcludedNodes {
-					if containsStr(members, id) {
+					if core.ContainsStr(members, id) {
 						kept = append(kept, id)
 					} else {
 						did = append(did, fmt.Sprintf("%s from gateway %d", shortID(id), g.GroupID))
@@ -966,24 +820,24 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			}
 			return "cleared the entries of nodes that left the cluster: " + strings.Join(did, ", "), nil
 		}
-		g, err := findGroup(dc, e.Group)
+		g, err := core.FindGroup(dc, e.Group)
 		if err != nil {
 			return "", err
 		}
-		if e.nodeID == "" {
+		if e.NodeID == "" {
 			return "", errors.New("--node is required: the node's address, host name or node ID (see --cluster)")
 		}
-		who := orDefault(e.Node, e.nodeID)
-		out := containsStr(g.ExcludedNodes, e.nodeID)
+		who := core.OrDefault(e.Node, e.NodeID)
+		out := core.ContainsStr(g.ExcludedNodes, e.NodeID)
 		switch e.Action {
 		case "del": // removed from the gateway
 			if out {
 				return fmt.Sprintf("node %s is already removed from gateway %d", who, e.Group), nil
 			}
-			if e.members != "" {
+			if e.Members != "" {
 				left := 0
-				for _, id := range strings.Split(e.members, ",") {
-					if id != e.nodeID && !containsStr(g.ExcludedNodes, id) {
+				for _, id := range strings.Split(e.Members, ",") {
+					if id != e.NodeID && !core.ContainsStr(g.ExcludedNodes, id) {
 						left++
 					}
 				}
@@ -991,7 +845,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 					return "", fmt.Errorf("that would leave no node serving gateway %d — pause it on all nodes instead (--canvas-pause gateway --group %d --scope all)", e.Group, e.Group)
 				}
 			}
-			g.ExcludedNodes = append(g.ExcludedNodes, e.nodeID)
+			g.ExcludedNodes = append(g.ExcludedNodes, e.NodeID)
 			return fmt.Sprintf("node %s removed from gateway %d — it stops serving it and the other nodes carry on", who, e.Group), nil
 		case "add": // back in the gateway
 			if !out {
@@ -999,7 +853,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			}
 			kept := g.ExcludedNodes[:0:0]
 			for _, id := range g.ExcludedNodes {
-				if id != e.nodeID {
+				if id != e.NodeID {
 					kept = append(kept, id)
 				}
 			}
@@ -1008,21 +862,21 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 		}
 		return "", fmt.Errorf("a node can be added to or removed from a gateway: --canvas-add|--canvas-del node --group N --node NODE")
 	case "server":
-		g, err := findGroup(dc, e.Group)
+		g, err := core.FindGroup(dc, e.Group)
 		if err != nil {
 			return "", err
 		}
 		if e.Server == "" {
 			return "", errors.New("--server is required")
 		}
-		addr, err := normalizeServer(e.Server)
+		addr, err := core.NormalizeServer(e.Server)
 		if err != nil {
 			return "", err
 		}
 		d := ownNTP(dc, g)
 		idx := -1
 		for i, s := range d.Servers {
-			if n, _ := normalizeServer(s); n == addr {
+			if n, _ := core.NormalizeServer(s); n == addr {
 				idx = i
 			}
 		}
@@ -1062,7 +916,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			if idx < 0 {
 				return "", fmt.Errorf("server %s is not on gateway %d", addr, e.Group)
 			}
-			scope := orDefault(e.Scope, "all") // every node unless said otherwise (what pausing a server always did)
+			scope := core.OrDefault(e.Scope, "all") // every node unless said otherwise (what pausing a server always did)
 			if scope != "node" && scope != "all" {
 				return "", errors.New("--scope must be node (this node only) or all (every node)")
 			}
@@ -1070,7 +924,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			if scope == "all" {
 				list, where = &d.PausedServers, "all nodes"
 			}
-			have := containsStr(*list, addr)
+			have := core.ContainsStr(*list, addr)
 			if e.Action == "pause" {
 				if !have && lastServerInService(d, dc.PausedServersHere, addr) && len(d.FallbackServers) == 0 {
 					return "", fmt.Errorf("server %s is the last one in service on gateway %d and the gateway has no fallback servers, so pausing it would leave clients unanswered — add a fallback server first", addr, e.Group)
@@ -1100,21 +954,21 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			return fmt.Sprintf("deleted server %s", addr), nil
 		}
 	case "fallback":
-		g, err := findGroup(dc, e.Group)
+		g, err := core.FindGroup(dc, e.Group)
 		if err != nil {
 			return "", err
 		}
 		if e.Server == "" {
 			return "", errors.New("--server is required")
 		}
-		addr, err := normalizeServer(e.Server)
+		addr, err := core.NormalizeServer(e.Server)
 		if err != nil {
 			return "", err
 		}
 		d := ownNTP(dc, g)
 		idx := -1
 		for i, s := range d.FallbackServers {
-			if n, _ := normalizeServer(s); n == addr {
+			if n, _ := core.NormalizeServer(s); n == addr {
 				idx = i
 			}
 		}
@@ -1124,7 +978,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 				return "", fmt.Errorf("%s is already a fallback server of gateway %d", addr, e.Group)
 			}
 			for _, s := range d.Servers {
-				if n, _ := normalizeServer(s); n == addr {
+				if n, _ := core.NormalizeServer(s); n == addr {
 					return "", fmt.Errorf("%s is already a normal server of gateway %d", addr, e.Group)
 				}
 			}
@@ -1141,14 +995,14 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			return fmt.Sprintf("removed fallback server %s", addr), nil
 		}
 	case "dnsdirvip":
-		g, err := findGroup(dc, e.Group)
+		g, err := core.FindGroup(dc, e.Group)
 		if err != nil {
 			return "", err
 		}
 		if e.Address == "" {
 			return "", errors.New("--address is required")
 		}
-		addr, err := normalizeAnycast(e.Address)
+		addr, err := core.NormalizeAnycast(e.Address)
 		if err != nil {
 			return "", err
 		}
@@ -1173,20 +1027,20 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			return fmt.Sprintf("gateway %d no longer answers on the AnyName address %s", e.Group, addr), nil
 		}
 	case "anycast":
-		g, err := findGroup(dc, e.Group)
+		g, err := core.FindGroup(dc, e.Group)
 		if err != nil {
 			return "", err
 		}
 		if e.Address == "" {
 			return "", errors.New("--address is required")
 		}
-		addr, err := normalizeAnycast(e.Address)
+		addr, err := core.NormalizeAnycast(e.Address)
 		if err != nil {
 			return "", err
 		}
 		idx := -1
 		for i, a := range g.ExtraVIPs {
-			if n, _ := normalizeAnycast(a); n == addr {
+			if n, _ := core.NormalizeAnycast(a); n == addr {
 				idx = i
 			}
 		}
@@ -1217,7 +1071,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 			if e.Scope == "all" {
 				list, where = &g.PausedVIPs, "all nodes"
 			}
-			have := containsStr(*list, addr)
+			have := core.ContainsStr(*list, addr)
 			if e.Action == "pause" {
 				if have {
 					return fmt.Sprintf("anycast address %s is already paused on %s", addr, where), nil
@@ -1251,7 +1105,7 @@ func applyCanvasEdit(dc *DaemonConfig, e canvasEdit) (string, error) {
 }
 
 // CanvasEdit applies one edit to the saved configuration.
-func (m *Mgmt) CanvasEdit(e canvasEdit, actor string) (string, error) {
+func (m *Mgmt) CanvasEdit(e core.CanvasEdit, actor string) (string, error) {
 	dc, _, err := m.LiveConfig()
 	if err != nil {
 		return "", err
@@ -1265,13 +1119,13 @@ func (m *Mgmt) CanvasEdit(e canvasEdit, actor string) (string, error) {
 				}
 			}
 		}
-		e.members = strings.Join(ids, ",")
+		e.Members = strings.Join(ids, ",")
 	} else if e.Kind == "node" {
 		if err := m.resolveNode(dc, &e); err != nil {
 			return "", err
 		}
 	}
-	known := groupIDSet(dc)
+	known := cluster.GroupIDSet(dc)
 	msg, err := applyCanvasEdit(dc, e)
 	if errors.Is(err, errNoChange) {
 		return "nothing to change", nil
@@ -1279,8 +1133,8 @@ func (m *Mgmt) CanvasEdit(e canvasEdit, actor string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m.holdBackFromNewGateways(dc, known)
-	syncPiggybackNTP(dc, e.Group) // the gateways that mirror dnsdir's share one list of servers
+	m.HoldBackFromNewGateways(dc, known)
+	core.SyncPiggybackNTP(dc, e.Group) // the gateways that mirror dnsdir's share one list of servers
 	if err := m.PutConfig(dc, actor, "canvas: "+e.Action+" "+e.Kind); err != nil {
 		return "", err
 	}

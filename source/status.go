@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"ntpdir/internal/core"
 )
 
 // StatusServer answers JSON-line commands on a Unix socket:
@@ -28,16 +29,16 @@ import (
 // local users as before.
 type StatusServer struct {
 	path   string
-	sup    *Supervisor
+	sup    *core.Supervisor
 	mg     *Mgmt
 	alerts *AlertEngine // /metrics counts the open alerts
 	l      net.Listener
-	up     *upTracker
+	up     *core.UpTracker
 	stop   chan struct{}
 }
 
-func NewStatusServer(path string, sup *Supervisor) *StatusServer {
-	return &StatusServer{path: path, sup: sup, up: newUpTracker()}
+func NewStatusServer(path string, sup *core.Supervisor) *StatusServer {
+	return &StatusServer{path: path, sup: sup, up: core.NewUpTracker()}
 }
 
 // peerCred returns the uid and a printable name of the process on the other
@@ -83,7 +84,7 @@ func (s *StatusServer) Start() error {
 	s.l = l
 	s.stop = make(chan struct{})
 	go s.sampleUptime(s.stop)
-	go hoststats.Run(s.stop)
+	go core.Hoststats.Run(s.stop)
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -93,14 +94,14 @@ func (s *StatusServer) Start() error {
 			go s.handle(c)
 		}
 	}()
-	debugf("Status socket listening at %s", s.path)
+	core.Debugf("Status socket listening at %s", s.path)
 	return nil
 }
 
 // sampleUptime looks at the topology picture every few seconds so the uptimes notice an
 // outage even when nobody has the page open.
 func (s *StatusServer) sampleUptime(stop chan struct{}) {
-	t := time.NewTicker(upSampleEvery)
+	t := time.NewTicker(core.UpSampleEvery)
 	defer t.Stop()
 	for {
 		select {
@@ -108,18 +109,18 @@ func (s *StatusServer) sampleUptime(stop chan struct{}) {
 			return
 		case <-t.C:
 			// every pass is also one availability sample for the gateways' history (idle and paused say nothing)
-			cs := chrony.State()
-			for _, g := range s.canvasGroups() {
+			cs := core.Chrony.State()
+			for _, g := range s.CanvasGroups() {
 				switch g.Status {
 				case "ok", "warn":
-					sr := srvhist.series(gwKey(g.GroupID))
-					sr.avail(true)
+					sr := core.Srvhist.Series(core.GwKey(g.GroupID))
+					sr.Avail(true)
 					if cs.Running && cs.Synced { // the time itself: this node's clock against what chrony believes, and its distance to the reference
-						sr.off(time.Duration(cs.OffsetMS * float64(time.Millisecond)))
-						sr.lat(time.Duration(cs.RootDelay * float64(time.Millisecond)))
+						sr.Off(time.Duration(cs.OffsetMS * float64(time.Millisecond)))
+						sr.Lat(time.Duration(cs.RootDelay * float64(time.Millisecond)))
 					}
 				case "bad":
-					srvhist.series(gwKey(g.GroupID)).avail(false)
+					core.Srvhist.Series(core.GwKey(g.GroupID)).Avail(false)
 				}
 			}
 		}
@@ -157,9 +158,9 @@ func (s *StatusServer) handle(c net.Conn) {
 	var res map[string]any
 	switch req.Cmd {
 	case "snapshot":
-		res = map[string]any{"ok": true, "data": s.snapshot(), "names": s.ipNames()}
+		res = map[string]any{"ok": true, "data": s.Snapshot(), "names": s.IPNames()}
 	case "ntp":
-		res = s.ntpStatus()
+		res = s.NtpStatus()
 	case "canvas":
 		res = s.canvasView()
 	case "assert-agc":
@@ -168,7 +169,7 @@ func (s *StatusServer) handle(c net.Conn) {
 		} else if s.mg != nil && s.mg.pausedFn != nil && s.mg.pausedFn() {
 			res = map[string]any{"ok": false, "error": "this node is paused: resume it before making it the gateway controller"}
 		} else {
-			res = s.assertAGC()
+			res = s.AssertAGC()
 		}
 	default:
 		switch {
@@ -191,10 +192,13 @@ func (s *StatusServer) handle(c net.Conn) {
 	c.Write(append(b, '\n'))
 }
 
-func (s *StatusServer) snapshot() []SnapshotRow {
-	rows := []SnapshotRow{}
-	for _, e := range s.sup.engineList() {
-		rows = append(rows, e.snapshot()...)
+// Sup is the supervisor of the engines (StatusHost).
+func (s *StatusServer) Sup() *core.Supervisor { return s.sup }
+
+func (s *StatusServer) Snapshot() []core.SnapshotRow {
+	rows := []core.SnapshotRow{}
+	for _, e := range s.sup.EngineList() {
+		rows = append(rows, e.Snapshot()...)
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -209,12 +213,12 @@ func (s *StatusServer) snapshot() []SnapshotRow {
 	return rows
 }
 
-func (s *StatusServer) assertAGC() map[string]any {
+func (s *StatusServer) AssertAGC() map[string]any {
 	var msgs []string
-	for _, e := range s.sup.engineList() {
-		e.mu.Lock()
-		msgs = append(msgs, e.assertAGCLocked())
-		e.mu.Unlock()
+	for _, e := range s.sup.EngineList() {
+		e.Mu.Lock()
+		msgs = append(msgs, e.AssertAGCLocked())
+		e.Mu.Unlock()
 	}
 	if len(msgs) == 0 {
 		return map[string]any{"ok": false, "error": "No engines running"}
@@ -223,41 +227,41 @@ func (s *StatusServer) assertAGC() map[string]any {
 }
 
 // ipNames maps the addresses of the cluster's nodes (as the Gateways page lists them) to the nodes' names.
-func (s *StatusServer) ipNames() map[string]string {
+func (s *StatusServer) IPNames() map[string]string {
 	if s.mg == nil || s.mg.cl == nil {
 		host, _ := os.Hostname()
 		out := map[string]string{}
-		for _, r := range s.snapshot() {
+		for _, r := range s.Snapshot() {
 			if r.Local && r.PeerIP != "" {
-				out[normIP(r.PeerIP)] = host
+				out[core.NormIP(r.PeerIP)] = host
 			}
 		}
 		return out
 	}
-	return nodeNamesByIP(s.mg.cl.View().Peers)
+	return core.NodeNamesByIP(s.mg.cl.View().Peers)
 }
 
-func (s *StatusServer) ntpStatus() map[string]any {
-	pools := s.sup.poolList()
+func (s *StatusServer) NtpStatus() map[string]any {
+	pools := s.sup.PoolList()
 	if len(pools) == 0 {
 		return map[string]any{"ok": false, "error": "no NTP server is defined (add one in Configure ▸ NTP or draw one on the Topology page)"}
 	}
 	listeners := []string{}
-	for _, r := range s.snapshot() {
+	for _, r := range s.Snapshot() {
 		if r.Local && r.NTPUp {
 			vip := r.VIP4
 			if r.AF == "v6" {
 				vip = r.VIP6
 			}
-			listeners = append(listeners, "group "+itoa(r.GroupID)+" "+
-				strings.SplitN(vip, "/", 2)[0]+":"+itoa(s.sup.ntpPort()))
+			listeners = append(listeners, "group "+core.Itoa(r.GroupID)+" "+
+				strings.SplitN(vip, "/", 2)[0]+":"+core.Itoa(s.sup.NtpPort()))
 		}
 	}
 	var list []map[string]any
 	for _, pi := range pools {
 		name := ""
 		if pi.Key != 0 {
-			name = s.sup.groupName(pi.Key)
+			name = s.sup.GroupName(pi.Key)
 		}
 		list = append(list, map[string]any{
 			"key": pi.Key, "name": name, "groups": pi.Groups, "servers": s.namedServers(pi), "using_fallback": pi.Pool.UsingFallback(),
@@ -266,19 +270,19 @@ func (s *StatusServer) ntpStatus() map[string]any {
 		})
 	}
 	first := list[0]
-	cfg := s.sup.sharedNTP()
+	cfg := s.sup.SharedNTP()
 	return map[string]any{"ok": true, "data": map[string]any{
 		"servers":         first["servers"],
 		"pools":           list,
 		"listeners":       listeners,
-		"chrony":          chrony.State(),
+		"chrony":          core.Chrony.State(),
 		"chrony_roll":     s.rollText(),
-		"server_stats":    readServerStats(),
+		"server_stats":    core.ReadServerStats(),
 		"allowed_clients": len(cfg.AllowedClients),
 		"blocked_clients": len(cfg.BlockedClients),
 		"client_rate":     cfg.ClientRate,
-		"client_burst":    int(effectiveBurst(cfg.ClientRate, cfg.ClientBurst)),
-		"client_action":   orDefault(cfg.ClientAction, actDrop),
+		"client_burst":    int(core.EffectiveBurst(cfg.ClientRate, cfg.ClientBurst)),
+		"client_action":   core.OrDefault(cfg.ClientAction, core.ActDrop),
 		"fail_threshold":  first["fail_threshold"],
 	}}
 }
@@ -293,14 +297,14 @@ func (s *StatusServer) rollText() string {
 
 // namedServers is the pool's servers with the names given on the Topology page (Configure ▸ NTP ▸ server names).  The pool
 // itself runs without them (a rename must not restart it), so they come from the full configuration.
-func (s *StatusServer) namedServers(pi poolInfo) []ServerStat {
+func (s *StatusServer) namedServers(pi core.PoolInfo) []core.ServerStat {
 	sv := pi.Pool.Snapshot()
-	names := s.sup.serverNames(pi.Key)
-	cs := chrony.State()
+	names := s.sup.ServerNames(pi.Key)
+	cs := core.Chrony.State()
 	for i := range sv {
 		sv[i].Name = names[sv[i].Addr]
-		sv[i].Chrony = cs.stateOf(sv[i].Addr)
-		sv[i].Auth = chrony.authStatus(sv[i].Addr, cs)
+		sv[i].Chrony = cs.StateOf(sv[i].Addr)
+		sv[i].Auth = core.Chrony.AuthStatus(sv[i].Addr, cs)
 	}
 	return sv
 }
@@ -311,29 +315,5 @@ func denied() map[string]any {
 
 // statusRequest is the CLI side.
 func statusRequest(path string, cmd map[string]any) (map[string]any, error) {
-	return statusRequestTimeout(path, cmd, 5*time.Second)
-}
-
-func statusRequestTimeout(path string, cmd map[string]any, timeout time.Duration) (map[string]any, error) {
-	d := net.Dialer{Timeout: 3 * time.Second}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	c, err := d.DialContext(ctx, "unix", path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("ntpdir is not running (status socket not found)")
-		}
-		return nil, err
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(timeout))
-	b, _ := json.Marshal(cmd)
-	if _, err := c.Write(append(b, '\n')); err != nil {
-		return nil, err
-	}
-	var res map[string]any
-	if err := json.NewDecoder(c).Decode(&res); err != nil {
-		return nil, err
-	}
-	return res, nil
+	return core.StatusRequestTimeout(path, cmd, 5*time.Second)
 }

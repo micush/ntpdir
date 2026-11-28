@@ -4,10 +4,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"net"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"ntpdir/internal/core"
 )
 
 // fakeNTP is a UDP NTP server on loopback with tunable behaviour.
@@ -38,7 +39,7 @@ func q1616(d time.Duration) uint32 { return uint32(float64(d) / float64(time.Sec
 func (f *fakeNTP) answer(q []byte) []byte {
 	f.hits.Add(1)
 	f.lastReq.Store(append([]byte(nil), q...))
-	if len(q) < ntpHeaderLen {
+	if len(q) < core.NtpHeaderLen {
 		return nil
 	}
 	if f.only4.Load() && ntpVersion(q) != 4 {
@@ -56,8 +57,8 @@ func (f *fakeNTP) answer(q []byte) []byte {
 		return unsyncResponse(q)
 	}
 	now := time.Now().Add(time.Duration(f.offset.Load()))
-	r := make([]byte, ntpHeaderLen)
-	r[0] = byte(ntpVersion(q))<<3 | ntpModeServer
+	r := make([]byte, core.NtpHeaderLen)
+	r[0] = byte(ntpVersion(q))<<3 | core.NtpModeServer
 	r[1] = byte(f.stratum.Load())
 	r[2] = q[2]
 	r[3] = 0xEC // precision -20
@@ -113,8 +114,8 @@ func newFakeNTPOn(t *testing.T, network, laddr string) (*fakeNTP, error) {
 }
 
 // testNTPCfg is a pool configuration with short timeouts for the given servers.
-func testNTPCfg(servers ...string) NTPConfig {
-	d := defaultNTP()
+func testNTPCfg(servers ...string) core.NTPConfig {
+	d := core.DefaultNTP()
 	d.Servers = servers
 	d.ProbeTimeoutMS = 300
 	d.QueryTimeoutMS = 300
@@ -123,16 +124,8 @@ func testNTPCfg(servers ...string) NTPConfig {
 	return d
 }
 
-func rankedAddrs(p *Pool) []string {
-	var out []string
-	for _, s := range p.Ranked() {
-		out = append(out, s.Addr)
-	}
-	return out
-}
-
 // clientReq is a request as a client sends it: version 4, mode 3, the given transmit timestamp.
-func clientReq(xmit uint64) []byte { return buildNTPRequest(xmit) }
+func clientReq(xmit uint64) []byte { return core.BuildNTPRequest(xmit) }
 
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
@@ -144,11 +137,11 @@ func mustJSON(t *testing.T, v any) []byte {
 }
 
 // pauseTestConfig is a one-gateway configuration with two servers, for the pause tests.
-func pauseTestConfig() *DaemonConfig {
-	dc := newDaemonConfig()
-	g := defaultGroup()
+func pauseTestConfig() *core.DaemonConfig {
+	dc := core.NewDaemonConfig()
+	g := core.DefaultGroup()
 	g.NTP = nil
-	dc.Groups = []GroupConfig{g}
+	dc.Groups = []core.GroupConfig{g}
 	dc.NTP.Servers = []string{"192.0.2.1:123", "192.0.2.2:123"}
 	if err := dc.Validate(); err != nil {
 		panic(err)
@@ -156,38 +149,17 @@ func pauseTestConfig() *DaemonConfig {
 	return dc
 }
 
-func fmtN(i int) string { return strconv.Itoa(i) }
-
-// Helpers that build packets for the fake servers (the daemon itself only asks and reads).
-
-// kodCodes are the kiss-o'-death codes this proxy sends (RFC 5905, section 7.4).
-const (
-	kodRestricted = "RSTR" // access denied by local policy: the client is not allowed
-	kodRate       = "RATE" // the client is asking too often
-)
-
 // ntpVersion is the version of a packet, or 0 when it is too short to say.
 func ntpVersion(b []byte) int {
-	if len(b) < ntpHeaderLen {
+	if len(b) < core.NtpHeaderLen {
 		return 0
 	}
 	return int(b[0]>>3) & 7
 }
 
-// ntpRelayable says whether a datagram is a client request this proxy may pass on: a version 1 to 4 packet in
-// client mode.  Modes 6 and 7 (ntpq control and private requests such as monlist) are never relayed: they reach a
-// server's management functions, and some answer with much more than they were sent.
-func ntpRelayable(b []byte) bool {
-	if len(b) < ntpHeaderLen || len(b) > ntpMaxPacket {
-		return false
-	}
-	v := ntpVersion(b)
-	return ntpMode(b) == ntpModeClient && v >= 1 && v <= 4
-}
-
 // ntpTimestamp converts a time to the 32.32 fixed-point form NTP uses (seconds since 1900).
 func ntpTimestamp(t time.Time) uint64 {
-	sec := uint64(t.Unix()) + ntpUnixEpoch
+	sec := uint64(t.Unix()) + core.NtpUnixEpoch
 	frac := uint64(t.Nanosecond()) << 32 / 1e9
 	return sec<<32 | frac
 }
@@ -196,15 +168,15 @@ func ntpTimestamp(t time.Time) uint64 {
 // the alarm leap bit, and the request's transmit timestamp as the origin (without which the client would ignore it).
 // It is nil for a request too short to answer.
 func kodResponse(req []byte, code string) []byte {
-	if len(req) < ntpHeaderLen {
+	if len(req) < core.NtpHeaderLen {
 		return nil
 	}
-	r := make([]byte, ntpHeaderLen)
+	r := make([]byte, core.NtpHeaderLen)
 	v := byte(ntpVersion(req))
 	if v < 1 || v > 4 {
 		v = 4
 	}
-	r[0] = ntpLeapUnsynch<<6 | v<<3 | ntpModeServer
+	r[0] = core.NtpLeapUnsynch<<6 | v<<3 | core.NtpModeServer
 	// stratum 0 (r[1]); poll echoes the request's, so a client keeps its own idea of the interval
 	r[2] = req[2]
 	copy(r[12:16], code)
@@ -216,15 +188,15 @@ func kodResponse(req []byte, code string) []byte {
 // leap indicator at its alarm value and stratum 16, which is what a server that has lost its time says.  A client
 // treats it as a server that is not usable now, and tries another one at once instead of waiting out a timeout.
 func unsyncResponse(req []byte) []byte {
-	if len(req) < ntpHeaderLen {
+	if len(req) < core.NtpHeaderLen {
 		return nil
 	}
-	r := make([]byte, ntpHeaderLen)
+	r := make([]byte, core.NtpHeaderLen)
 	v := byte(ntpVersion(req))
 	if v < 1 || v > 4 {
 		v = 4
 	}
-	r[0] = ntpLeapUnsynch<<6 | v<<3 | ntpModeServer
+	r[0] = core.NtpLeapUnsynch<<6 | v<<3 | core.NtpModeServer
 	r[1] = 16
 	r[2] = req[2]
 	copy(r[12:16], "INIT")

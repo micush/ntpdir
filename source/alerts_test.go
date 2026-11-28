@@ -7,12 +7,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ntpdir/internal/core"
 )
 
 type alertRig struct {
 	t    *testing.T
 	e    *AlertEngine
-	cfg  *AlertsConfig
+	cfg  *core.AlertsConfig
 	now  time.Time
 	bad  bool
 	val  float64
@@ -21,13 +23,13 @@ type alertRig struct {
 	sent []string
 }
 
-func newAlertRig(t *testing.T, rule string, r AlertRule) *alertRig {
+func newAlertRig(t *testing.T, rule string, r core.AlertRule) *alertRig {
 	g := &alertRig{t: t, rule: rule, now: time.Unix(1_700_000_000, 0)}
-	g.cfg = &AlertsConfig{Webhook: "http://hook.example/x", Rules: map[string]AlertRule{rule: r}}
+	g.cfg = &core.AlertsConfig{Webhook: "http://hook.example/x", Rules: map[string]core.AlertRule{rule: r}}
 	if err := g.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	g.e = NewAlertEngine(t.TempDir(), "node1", func() *AlertsConfig { return g.cfg })
+	g.e = NewAlertEngine(t.TempDir(), "node1", func() *core.AlertsConfig { return g.cfg })
 	g.e.now = func() time.Time { return g.now }
 	g.e.send = func(u string, b []byte) error {
 		var m map[string]any
@@ -70,7 +72,7 @@ func (g *alertRig) events() string {
 }
 
 func TestAlertAfterFailuresInARowAndClearAfterGoodChecks(t *testing.T) {
-	g := newAlertRig(t, "upstream_down", AlertRule{Mode: "in_a_row", After: 3, ClearMode: "checks", Clear: 2})
+	g := newAlertRig(t, "upstream_down", core.AlertRule{Mode: "in_a_row", After: 3, ClearMode: "checks", Clear: 2})
 	g.step(true, 2)
 	if g.open() != 0 {
 		t.Fatal("opened after 2 failures, the rule says 3")
@@ -102,7 +104,7 @@ func TestAlertAfterFailuresInARowAndClearAfterGoodChecks(t *testing.T) {
 }
 
 func TestAlertAfterMinutesAndMOfN(t *testing.T) {
-	g := newAlertRig(t, "upstream_down", AlertRule{Mode: "minutes", After: 2, ClearMode: "minutes", Clear: 1})
+	g := newAlertRig(t, "upstream_down", core.AlertRule{Mode: "minutes", After: 2, ClearMode: "minutes", Clear: 1})
 	g.step(true, 7) // 6 checks = 90 s
 	if g.open() != 0 {
 		t.Fatal("open before 2 minutes")
@@ -120,7 +122,7 @@ func TestAlertAfterMinutesAndMOfN(t *testing.T) {
 		t.Fatal("not closed after a minute of good")
 	}
 
-	m := newAlertRig(t, "upstream_down", AlertRule{Mode: "m_of_n", After: 3, Of: 5, ClearMode: "checks", Clear: 1})
+	m := newAlertRig(t, "upstream_down", core.AlertRule{Mode: "m_of_n", After: 3, Of: 5, ClearMode: "checks", Clear: 1})
 	for _, bad := range []bool{true, false, true, false} {
 		m.step(bad, 1)
 	}
@@ -135,7 +137,7 @@ func TestAlertAfterMinutesAndMOfN(t *testing.T) {
 
 func TestAlertValueNeedsToStayPastTheThreshold(t *testing.T) {
 	forMin := 1
-	g := newAlertRig(t, "cpu_high", AlertRule{Threshold: 80, ForMin: &forMin})
+	g := newAlertRig(t, "cpu_high", core.AlertRule{Threshold: 80, ForMin: &forMin})
 	g.val = 95
 	g.step(true, 3) // 45 s
 	if g.open() != 0 {
@@ -157,7 +159,7 @@ func TestAlertValueNeedsToStayPastTheThreshold(t *testing.T) {
 }
 
 func TestAlertAcknowledgeSilenceResolveAndComingBack(t *testing.T) {
-	g := newAlertRig(t, "upstream_down", AlertRule{After: 1, ClearMode: "checks", Clear: 1})
+	g := newAlertRig(t, "upstream_down", core.AlertRule{After: 1, ClearMode: "checks", Clear: 1})
 	g.cfg.RepeatHours = 1
 	g.step(true, 1)
 	id := g.e.View().Alerts[0].ID
@@ -219,31 +221,31 @@ func TestAlertAcknowledgeSilenceResolveAndComingBack(t *testing.T) {
 }
 
 func TestAlertRuleSwitchedOffClosesItAndStateSurvivesARestart(t *testing.T) {
-	g := newAlertRig(t, "upstream_down", AlertRule{After: 1})
+	g := newAlertRig(t, "upstream_down", core.AlertRule{After: 1})
 	g.step(true, 1)
 	if g.open() != 1 {
 		t.Fatal("not open")
 	}
 	off := false
-	g.cfg.Rules["upstream_down"] = AlertRule{Enabled: &off}
+	g.cfg.Rules["upstream_down"] = core.AlertRule{Enabled: &off}
 	g.step(true, 1)
 	if g.open() != 0 || g.e.View().Alerts[0].Resolution != "rule off" {
 		t.Fatalf("not closed when the rule went off: %+v", g.e.View().Alerts)
 	}
-	e2 := NewAlertEngine(strings.TrimSuffix(g.e.path, "/alerts.json"), "node1", func() *AlertsConfig { return g.cfg })
+	e2 := NewAlertEngine(strings.TrimSuffix(g.e.path, "/alerts.json"), "node1", func() *core.AlertsConfig { return g.cfg })
 	if len(e2.View().Alerts) != 1 {
 		t.Fatal("the alerts were not kept")
 	}
 }
 
 func TestAlertConfigIsChecked(t *testing.T) {
-	bad := []AlertsConfig{
+	bad := []core.AlertsConfig{
 		{Webhook: "ftp://x"}, {Webhook: "nonsense"}, {RepeatHours: -1},
-		{Rules: map[string]AlertRule{"nope": {}}},
-		{Rules: map[string]AlertRule{"cpu_high": {Severity: "dire"}}},
-		{Rules: map[string]AlertRule{"cpu_high": {Mode: "sometimes"}}},
-		{Rules: map[string]AlertRule{"upstream_down": {Mode: "m_of_n", After: 6, Of: 5}}},
-		{Rules: map[string]AlertRule{"cpu_high": {Threshold: -1}}},
+		{Rules: map[string]core.AlertRule{"nope": {}}},
+		{Rules: map[string]core.AlertRule{"cpu_high": {Severity: "dire"}}},
+		{Rules: map[string]core.AlertRule{"cpu_high": {Mode: "sometimes"}}},
+		{Rules: map[string]core.AlertRule{"upstream_down": {Mode: "m_of_n", After: 6, Of: 5}}},
+		{Rules: map[string]core.AlertRule{"cpu_high": {Threshold: -1}}},
 	}
 	for i, c := range bad {
 		c := c
@@ -251,10 +253,10 @@ func TestAlertConfigIsChecked(t *testing.T) {
 			t.Errorf("case %d was accepted: %+v", i, c)
 		}
 	}
-	dc := newDaemonConfig()
+	dc := core.NewDaemonConfig()
 	dc.Groups = nil
 	on := true
-	dc.NTP.Alerts = &AlertsConfig{Webhook: " https://hooks.example/x ", Rules: map[string]AlertRule{"cpu_high": {Enabled: &on}}}
+	dc.NTP.Alerts = &core.AlertsConfig{Webhook: " https://hooks.example/x ", Rules: map[string]core.AlertRule{"cpu_high": {Enabled: &on}}}
 	if err := dc.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -262,17 +264,17 @@ func TestAlertConfigIsChecked(t *testing.T) {
 		t.Fatalf("webhook %q", dc.NTP.Alerts.Webhook)
 	}
 	// nothing set: no block in the file
-	dc.NTP.Alerts = &AlertsConfig{}
+	dc.NTP.Alerts = &core.AlertsConfig{}
 	if err := dc.Validate(); err != nil || dc.NTP.Alerts != nil {
 		t.Fatalf("an empty block should go away: %v %+v", err, dc.NTP.Alerts)
 	}
 	// defaults
-	d, _ := alertDefByID("not_synchronised")
-	if v := (*AlertsConfig)(nil).rule(d); !v.Enabled || v.Mode != "minutes" || v.After != 10 {
+	d, _ := core.AlertDefByID("not_synchronised")
+	if v := (*core.AlertsConfig)(nil).Rule(d); !v.Enabled || v.Mode != "minutes" || v.After != 10 {
 		t.Fatalf("not_synchronised defaults: %+v", v)
 	}
-	d, _ = alertDefByID("stratum_high")
-	if v := (*AlertsConfig)(nil).rule(d); v.Enabled {
+	d, _ = core.AlertDefByID("stratum_high")
+	if v := (*core.AlertsConfig)(nil).Rule(d); v.Enabled {
 		t.Fatalf("stratum_high should be off by default: %+v", v)
 	}
 	body := string(alertWebhookBody("resolved", Alert{Title: "T", Severity: "warning", Message: "m", Opened: 10, Closed: 70, Resolution: "cleared"}, "n1"))
@@ -283,10 +285,10 @@ func TestAlertConfigIsChecked(t *testing.T) {
 
 // The NTP rules read chrony and the upstream servers.
 func TestAlertNTPSamples(t *testing.T) {
-	dc := newDaemonConfig()
+	dc := core.NewDaemonConfig()
 	dc.Groups = nil
-	e := &AlertEngine{st: &StatusServer{sup: NewSupervisor(context.Background(), dc)}}
-	e.cfg = func() *AlertsConfig { return nil }
+	e := &AlertEngine{st: &StatusServer{sup: core.NewSupervisor(context.Background(), dc)}}
+	e.cfg = func() *core.AlertsConfig { return nil }
 	old := chronyNow
 	defer func() { chronyNow = old }()
 	rules := func() map[string]alertSample {
@@ -296,12 +298,12 @@ func TestAlertNTPSamples(t *testing.T) {
 		}
 		return m
 	}
-	chronyNow = func() ChronyState { return ChronyState{} }
+	chronyNow = func() core.ChronyState { return core.ChronyState{} }
 	if s := rules()["chrony_down"]; !s.Bad {
 		t.Fatalf("chrony not running should be bad: %+v", s)
 	}
-	chronyNow = func() ChronyState {
-		return ChronyState{Running: true, Synced: false, Sources: []ChronySrc{{Name: "a", Reach: 0}}}
+	chronyNow = func() core.ChronyState {
+		return core.ChronyState{Running: true, Synced: false, Sources: []core.ChronySrc{{Name: "a", Reach: 0}}}
 	}
 	m := rules()
 	if m["chrony_down"].Bad || !m["not_synchronised"].Bad || !m["no_reachable_source"].Bad {
@@ -310,8 +312,8 @@ func TestAlertNTPSamples(t *testing.T) {
 	if _, ok := m["clock_offset"]; ok {
 		t.Fatal("no offset rule while the clock is not synchronised")
 	}
-	chronyNow = func() ChronyState {
-		return ChronyState{Running: true, Synced: true, Stratum: 3, OffsetMS: -250, Sources: []ChronySrc{{Name: "a", Reach: 7, State: "*"}}}
+	chronyNow = func() core.ChronyState {
+		return core.ChronyState{Running: true, Synced: true, Stratum: 3, OffsetMS: -250, Sources: []core.ChronySrc{{Name: "a", Reach: 7, State: "*"}}}
 	}
 	m = rules()
 	if m["not_synchronised"].Bad || m["no_reachable_source"].Bad || !m["clock_offset"].Bad || m["clock_offset"].Value != 250 || m["stratum_high"].Bad {
@@ -319,19 +321,10 @@ func TestAlertNTPSamples(t *testing.T) {
 	}
 }
 
-// The alerts of any node can be seen and handled from the GUI of another one.
-func TestAlertsCanBeRelayedToAnotherNode(t *testing.T) {
-	for _, c := range [][2]string{{"GET", "/api/alerts"}, {"POST", "/api/alerts/ack"}, {"POST", "/api/alerts/silence"}, {"POST", "/api/alerts/resolve"}, {"POST", "/api/alerts/fix"}, {"POST", "/api/alerts/test"}} {
-		if err := proxyAllowed(c[0], c[1]); err != nil {
-			t.Errorf("%s %s: %v", c[0], c[1], err)
-		}
-	}
-}
-
 // Alerts opened in the same second must come out in one fixed order on every View, not in the
 // map's order: the Alerts page polls, and rows that swap places look like values changing.
 func TestAlertViewOrderStableForSameSecond(t *testing.T) {
-	e := NewAlertEngine(t.TempDir(), "node1", func() *AlertsConfig { return &AlertsConfig{} })
+	e := NewAlertEngine(t.TempDir(), "node1", func() *core.AlertsConfig { return &core.AlertsConfig{} })
 	e.now = func() time.Time { return time.Unix(1_700_000_100, 0) }
 	add := func(id, rule, subject string, opened, closed int64) {
 		e.alerts[id] = &Alert{ID: id, Rule: rule, Subject: subject, Node: "node1", Opened: opened, Closed: closed}
@@ -358,17 +351,17 @@ func TestAlertViewOrderStableForSameSecond(t *testing.T) {
 func TestAlertFallbackNotAnswering(t *testing.T) {
 	a, fb := newFakeNTP(t), newFakeNTP(t)
 	cfg := fbCfg([]string{a.addr}, []string{fb.addr})
-	p := NewPool(cfg)
-	dc := newDaemonConfig()
+	p := core.NewPool(cfg)
+	dc := core.NewDaemonConfig()
 	dc.Groups = nil
-	sup := NewSupervisor(context.Background(), dc)
-	sup.pools = map[int]*Pool{0: p}
+	sup := core.NewSupervisor(context.Background(), dc)
+	sup.Pools = map[int]*core.Pool{0: p}
 	e := &AlertEngine{st: &StatusServer{sup: sup}}
-	e.cfg = func() *AlertsConfig { return nil }
+	e.cfg = func() *core.AlertsConfig { return nil }
 	old := chronyNow
 	defer func() { chronyNow = old }()
-	chronyNow = func() ChronyState {
-		return ChronyState{Running: true, Synced: true, Sources: []ChronySrc{{Name: "a", Reach: 7}}}
+	chronyNow = func() core.ChronyState {
+		return core.ChronyState{Running: true, Synced: true, Sources: []core.ChronySrc{{Name: "a", Reach: 7}}}
 	}
 	bad := func() (fallbackDown, upstreamDown bool, n int) {
 		for _, s := range e.sampleNode(time.Now()) {

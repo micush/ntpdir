@@ -1,0 +1,207 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func fbCfg(servers, fallback []string) NTPConfig {
+	d := testNTPCfg(servers...)
+	d.FallbackServers = fallback
+	return d
+}
+
+// Fallback servers take no queries while a normal server is up, take over when every normal server is
+// down, and are dropped again as soon as one normal server answers.
+func TestFallbackServersOnlyWhenAllDown(t *testing.T) {
+	a, b, fb := newFakeNTP(t), newFakeNTP(t), newFakeNTP(t)
+	p := NewPool(fbCfg([]string{a.addr, b.addr}, []string{fb.addr}))
+	ctx := context.Background()
+	p.ProbeNow(ctx)
+	if got := rankedAddrs(p); len(got) != 2 || got[0] == fb.addr || got[1] == fb.addr {
+		t.Fatalf("normal servers up: ranked %v must not include the fallback", got)
+	}
+	if p.UsingFallback() {
+		t.Fatal("not using the fallback while the normal servers are up")
+	}
+	if fb.hits.Load() == 0 { // a fallback is asked every round, though it takes no clients
+		t.Fatal("the fallback was not probed")
+	}
+
+	// one normal server down: still no fallback
+	a.mode.Store(2)
+	p.ProbeNow(ctx)
+	if p.UsingFallback() || len(p.Ranked()) != 1 {
+		t.Fatalf("one server up: fallback %v ranked %v", p.UsingFallback(), rankedAddrs(p))
+	}
+
+	// all normal servers down: the fallback answers
+	b.mode.Store(2)
+	p.ProbeNow(ctx)
+	if !p.UsingFallback() {
+		t.Fatal("every normal server is down: the fallback must be in use")
+	}
+	if got := rankedAddrs(p); len(got) != 1 || got[0] != fb.addr {
+		t.Fatalf("ranked %v, want just the fallback", got)
+	}
+	var marked bool
+	for _, s := range p.Snapshot() {
+		if s.Addr == fb.addr && s.Fallback && s.Rank == 1 {
+			marked = true
+		}
+	}
+	if !marked {
+		t.Fatal("the snapshot must mark the fallback and rank it while in use")
+	}
+
+	// a normal server comes back: the fallback is dropped
+	b.mode.Store(0)
+	p.ProbeNow(ctx)
+	if p.UsingFallback() {
+		t.Fatal("a normal server is back: the fallback must no longer be used")
+	}
+	if got := rankedAddrs(p); len(got) != 1 || got[0] != b.addr {
+		t.Fatalf("ranked %v, want just %s", got, b.addr)
+	}
+}
+
+// Without any fallback and with every server down the pool has nothing, as before.
+func TestNoFallbackStillFails(t *testing.T) {
+	a := newFakeNTP(t)
+	a.mode.Store(2)
+	p := NewPool(fbCfg([]string{a.addr}, nil))
+	p.ProbeNow(context.Background())
+	if len(p.Ranked()) != 0 {
+		t.Fatal("expected nothing in service with every server down and no fallback")
+	}
+}
+
+// A fallback is a last resort: it is probed every round and reported on, but it always counts as up, even
+// when its probe fails.
+func TestFallbackProbedButAlwaysUp(t *testing.T) {
+	a, fb := newFakeNTP(t), newFakeNTP(t)
+	fb.mode.Store(fakeKoD) // refuses everything: a probe fails
+	cfg := fbCfg([]string{a.addr}, []string{fb.addr})
+	p := NewPool(cfg)
+	find := func() ServerStat {
+		for _, s := range p.Snapshot() {
+			if s.Addr == fb.addr {
+				return s
+			}
+		}
+		t.Fatal("fallback missing from the snapshot")
+		return ServerStat{}
+	}
+	if find().Answering != nil {
+		t.Fatal("a fallback not asked yet must not claim either state")
+	}
+	for i := 0; i < cfg.FailThreshold+1; i++ {
+		p.ProbeNow(context.Background())
+	}
+	if got := fb.hits.Load(); got < 2 {
+		t.Fatalf("the fallback was probed %d times, want every round", got)
+	}
+	st := find()
+	if st.Answering == nil || *st.Answering || !st.Healthy || st.ConsecFails < cfg.FailThreshold || st.LastError == "" {
+		t.Fatalf("refusing fallback: %+v", st)
+	}
+	a.mode.Store(2)
+	p.ProbeNow(context.Background())
+	if !p.UsingFallback() {
+		t.Fatal("every normal server is down: the failing fallback must still be the last resort in use")
+	}
+	if got := rankedAddrs(p); len(got) != 1 || got[0] != fb.addr {
+		t.Fatalf("ranked %v, want just the fallback", got)
+	}
+	// it answers again
+	fb.mode.Store(0)
+	p.ProbeNow(context.Background())
+	st = find()
+	if st.Answering == nil || !*st.Answering || st.ConsecFails != 0 || st.LastError != "" || st.Time == nil {
+		t.Fatalf("answering fallback: %+v", st)
+	}
+}
+
+// A fallback named by host is resolved like any server (IPv4 first).
+func TestFallbackByNameIsProbed(t *testing.T) {
+	fb := newFakeNTP(t)
+	_, port, _ := net.SplitHostPort(fb.addr)
+	old := lookupServerIPs
+	defer func() { lookupServerIPs = old }()
+	lookupServerIPs = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
+		if host == "time.fallback.test" && network == "ip4" {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	a := newFakeNTP(t)
+	p := NewPool(fbCfg([]string{a.addr}, []string{net.JoinHostPort("time.fallback.test", port)}))
+	p.ProbeNow(context.Background())
+	for _, s := range p.Snapshot() {
+		if s.Fallback {
+			if s.Answering == nil || !*s.Answering || s.Via != "IPv4" {
+				t.Fatalf("named fallback: %+v", s)
+			}
+			return
+		}
+	}
+	t.Fatal("no fallback in the snapshot")
+}
+
+func TestFallbackValidation(t *testing.T) {
+	d := testNTPCfg("10.0.0.53")
+	d.FallbackServers = []string{"1.1.1.1", "[2001:db8::1]"}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"1.1.1.1:123", "[2001:db8::1]:123"}
+	for i, w := range want {
+		if d.FallbackServers[i] != w {
+			t.Fatalf("fallback %d = %q, want %q", i, d.FallbackServers[i], w)
+		}
+	}
+	dup := testNTPCfg("10.0.0.53")
+	dup.FallbackServers = []string{"10.0.0.53"}
+	if err := dup.Validate(); err == nil || !strings.Contains(err.Error(), "also a normal server") {
+		t.Fatalf("a normal server as fallback: %v", err)
+	}
+	twice := testNTPCfg("10.0.0.53")
+	twice.FallbackServers = []string{"1.1.1.1", "1.1.1.1:123"}
+	if err := twice.Validate(); err == nil {
+		t.Fatal("a fallback listed twice must be refused")
+	}
+	bad := testNTPCfg("10.0.0.53")
+	bad.FallbackServers = []string{"not a host!"}
+	if err := bad.Validate(); err == nil {
+		t.Fatal("a bad fallback address must be refused")
+	}
+	// an empty list is the same as none (and is not written out)
+	none := testNTPCfg("10.0.0.53")
+	none.FallbackServers = []string{}
+	if err := none.Validate(); err != nil || none.FallbackServers != nil {
+		t.Fatalf("empty fallback list: %v %v", err, none.FallbackServers)
+	}
+}
+
+func TestFallbackReplicatesAndSurvivesClone(t *testing.T) {
+	d := testNTPCfg("10.0.0.53")
+	d.FallbackServers = []string{"1.1.1.1:123"}
+	c := CloneNTP(d)
+	c.FallbackServers[0] = "9.9.9.9:123"
+	if d.FallbackServers[0] != "1.1.1.1:123" {
+		t.Fatal("cloneNTP shares the fallback slice")
+	}
+}
+
+// A gateway with no servers at all can still have fallbacks.
+func TestFallbackWithoutServers(t *testing.T) {
+	d := testNTPCfg()
+	d.FallbackServers = []string{"1.1.1.1"}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
