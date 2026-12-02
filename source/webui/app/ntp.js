@@ -18,13 +18,17 @@ VIEWS.ntp = (() => {
       const pools = d.pools && d.pools.length ? d.pools : [{ key: 0, groups: [], servers: d.servers }];
       const c = d.chrony || {}, ss = d.server_stats || {};
       const cState = !c.running ? "not running" : c.synced ? "synchronised" : "not synchronised";
-      out.append(h("div", { class: "stats" },
+      const srv = pools.flatMap((p) => p.servers.filter((x) => !x.fallback)), upN = srv.filter((x) => x.healthy).length;
+      const heroEl = KIT.hero({ score: c.synced ? 1 : 0, tone: !c.running ? "bad" : c.synced ? (upN === srv.length ? "ok" : "warn") : "bad", text: c.synced ? "S" + c.stratum : c.running ? "OFF" : "STOP", cap: c.synced ? "synced" : "not synced",
+        head: c.synced ? "The clock is synchronised" : c.running ? "The clock is not synchronised" : "chrony is not running",
+        sub: (c.synced ? "offset " + sgn(c.offset_ms) + " ms · " : "") + upN + "/" + srv.length + " servers up" });
+      out.append(KIT.top(heroEl, h("div", { class: "stats kit-tiles" },
         stat("chrony", d.chrony_roll ? h("span", { class: "pill warn" }, d.chrony_roll) : h("span", { class: "pill " + (c.synced ? "ok" : "bad") }, cState)),
         stat("Stratum", c.synced ? c.stratum : "–"),
         stat("System clock offset", c.synced ? sgn(c.offset_ms) + " ms" : "–"),
         stat("Time source", c.synced ? c.ref || "–" : "–", true),
         stat("Requests", ss.received == null ? "–" : ss.received),
-        stat("Dropped", ss.dropped == null ? "–" : ss.dropped)));
+        stat("Dropped", ss.dropped == null ? "–" : ss.dropped))));
       // "group 1 192.168.0.5:123" -> where each gateway answers, shown on its own card
       const addrsOf = {};
       for (const l of d.listeners || []) { const m = /^group (\d+) (.+)$/.exec(l); if (m) (addrsOf[m[1]] = addrsOf[m[1]] || []).push(m[2]); }
