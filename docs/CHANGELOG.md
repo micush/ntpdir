@@ -1,5 +1,16 @@
 # Changelog
 
+## [v247] - 2026-12-07 — CodeQL alert: TSIG key-file path
+
+### Changed
+- A TSIG key-file path with `..` anywhere in it (or a NUL) is refused, when the setting is saved and when the key is read (alert #9). A node whose key setting is such a path must be given the path without `..`.
+
+### Verified
+- `gofmt -l .`, `go build`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0` vet and test, cross-compiles for linux amd64, arm64, arm, 386 and riscv64 (cgo off, so the PAM stub). New test for the key-file path.
+
+### Not verified
+- CodeQL was not run here: whether GitHub closes the alert on the next scan is not confirmed.
+
 ## [v246] - 2026-12-04 — upgrades no longer need a reboot when the Go toolchain gets killed
 
 - A node could fail an update with "go build failed: signal: terminated" a few seconds into the build (seen with the snap-packaged Go) and keep failing until rebooted. The updater now retries the build up to 3 times when the toolchain dies from a signal; real compile errors and the timeout still fail at once.
