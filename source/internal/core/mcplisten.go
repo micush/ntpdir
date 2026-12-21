@@ -9,7 +9,7 @@ import (
 
 // The MCP endpoint on the gateways' addresses.  Besides /mcp on the web GUI port (mcp.go), every node has a listener of its
 // own on every address a gateway carries (the VIPs, the further addresses and the anycast addresses), on ntp.mcp_port (443
-// by default), and that listener serves /mcp and nothing else.  A client that uses a gateway address keeps working when one
+// by default), and that listener serves /mcp, and the GUI too unless web.gateway_gui is false.  A client that uses a gateway address keeps working when one
 // node is down.  The same access list and keys apply (ntp.mcp_acl, ntp.mcp_keys).
 //
 // Each listener is bound with IP_FREEBIND, so it exists before the address does (an address that moves to this node with
@@ -18,9 +18,8 @@ import (
 // listener.  A piggyback gateway has none either: its addresses belong to AnyName DNS Director (dnsdir), which has its own
 // MCP listener on them.
 //
-// The web GUI is not served on any of these addresses, nor on a piggyback gateway's (dnsdir's): its listener closes a
-// connection that arrived on one before TLS (NoGatewayListener, GUIBlockedAddr), so the page and the API are reached on the
-// node's own addresses only.  That holds for every gateway in the configuration, paused or not served here included.
+// The GUI's own port closes a connection that arrived on any of these addresses, or on a piggyback gateway's (dnsdir's),
+// before TLS (NoGatewayListener, GUIBlockedAddr): on a gateway address the page and the API are on the MCP port only.
 //
 // Unlike the other products, NTP never depends on these listeners: one that cannot be bound is logged and shown on
 // Configure ▸ Settings ▸ Monitoring ▸ MCP, and the node keeps its VIPs and keeps announcing its anycast addresses.

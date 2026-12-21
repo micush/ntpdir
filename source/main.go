@@ -230,7 +230,7 @@ Web GUI ("web" block): everything above is also available in a browser.
   Served over HTTPS (default port 12380). Log in with a system account that
   is a member of the ntpdir group; passwords are checked through PAM (service
   "ntpdir", see contrib/pam.d/). The page follows the system light/dark theme.
-  It is not served on a gateway address (VIP or anycast): use a node's own.
+  It is also served on the gateway addresses (VIPs and anycast) on ntp.mcp_port, unless web.gateway_gui is false.
   The GUI is always on.      listen   default ":12380"
   group                default "ntpdir"      pam_service  default "ntpdir"
   session_idle_minutes default 30

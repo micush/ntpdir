@@ -33,7 +33,7 @@ the web server through `WebHost` (`Mgmt`) and `StatusHost` (the status server). 
 answer on the cluster port with `Cluster.SetRoutes` (each call adds to the earlier ones): `Mgmt` gives `/cluster/proxy`. MCP
 hooks itself onto the web server's `/mcp` (`newMCPEndpoint` calls `WebServer.SetMCP`) and, once started, listens on every
 gateway address on `ntp.mcp_port` (`internal/mcp/listen.go`, addresses from `core.GatewayAddrs`). Those listeners must never
-affect NTP: no VIP or anycast change because of them. The GUI's listener refuses a connection that arrived on a gateway
+affect NTP: no VIP or anycast change because of them. The gateway listeners serve the GUI too unless `web.gateway_gui` is false (the owner's decision in v249, undoing v241). The GUI's own listener refuses a connection that arrived on a gateway
 address (`core.NoGatewayListener`, `core.GUIBlocked`: every gateway's addresses and dnsdir's under a piggyback gateway). The MCP tool `list_api` shows
 `core.McpRoutes` (`internal/core/apiroutes.go`), which `TestAPIRoutesListed` in `internal/mcp` writes from the routes in every
 package (`NTPDIR_UPDATE_ROUTES=1`). A file name in this document may be in `source/` or in `internal/<pkg>/`; one file's code

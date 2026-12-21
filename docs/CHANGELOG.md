@@ -1,5 +1,34 @@
 # Changelog
 
+## [v249] - 2026-12-21 — The GUI is served on the gateway addresses again, with one sign-in for the cluster
+
+### Added
+- A sign-in holds on every node. Sign-in, sign-out and use of a session (at most once a minute) are sent to the other nodes
+  over the cluster's signed channel; a node handed a cookie it does not know asks the others once. Only the hash of the
+  cookie travels. TCP connection state is not shared.
+
+### Changed
+- **This undoes v241 for the MCP port, at the owner's request.** The VIPs, further shared addresses and anycast addresses
+  (port 443 by default: `ntp.mcp_port`) serve the GUI as well as `/mcp`. It is on by default, so **after the upgrade the
+  sign-in page, the API and `/metrics` (under its own access rules) are reachable from whoever reaches those addresses, NTP
+  clients included.** Configure ▸ Web GUI ▸ "Also on the gateways' addresses" (`web.gateway_gui`, shared) turns it off.
+- Port 12380 still refuses a connection to a gateway address. A piggyback gateway's (AnyName's) addresses have no ntpdir
+  listener, so no console.
+- The cluster's `broadcast` is now exported as `Broadcast`. `TestMCPListensOnGatewayAddresses` expects the GUI.
+- Older versions refuse a config file that contains `gateway_gui` (saving the Web GUI page writes it): remove the key before
+  going back.
+
+### Verified
+- gofmt, build, vet, race tests, vet and tests with cgo off, cross-builds for amd64, arm64, arm, 386, riscv64, `node --check`.
+- Two daemons with real PAM on 127.0.0.1: a sign-in on one worked on the other, also after the other restarted with no saved
+  sessions; signing out on the second ended it on both.
+- One daemon with a gateway on 127.0.0.60 (lo): console, sign-in and API on `https://VIP/`; Chromium, light and dark,
+  including unticking the new box (the VIP then answered 404).
+
+### Not verified
+- A failover of a real VIP between separate hosts, anycast over BGP/OSPF, IPv6, a piggyback gateway with a real AnyName,
+  single sign-on and LDAP across nodes, and a rolling update from v248.
+
 ## [v248] - 2026-12-17 — BFD by address family, for BGP and OSPF
 
 ### Changed

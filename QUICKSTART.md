@@ -95,7 +95,7 @@ Both nodes now answer on the shared address and one of them is the controller (s
 - **Operate ▸ Upgrade**: upload a newer AnyTime tarball, tick the nodes to update and press the button in the Nodes card (none ticked = this node). A bad update rolls back by itself.
 - **Operate ▸ Anycast**: switch BGP, or a single neighbor, off and on without losing the settings (set them under **Configure ▸ Anycast**).
 - **Operate ▸ Node**: make this node the gateway controller, put it in maintenance (pause; the controller and primary roles move to another node), or restart or shut down the host, now or later.
-- Bind the GUI to a management address or firewall port 12380: it can reconfigure a daemon that runs as root.
+- Bind the GUI to a management address or firewall port 12380: it can reconfigure a daemon that runs as root. It also answers on port 443 of the gateway addresses, which face your NTP clients: untick **Also on the gateways' addresses** on **Configure ▸ Web GUI**, or firewall it, if they should not reach it.
 - To start over on a node: stop the service, `sudo rm -rf /var/lib/ntpdir/*`, start it again.
 - To remove ntpdir: `sudo ntpdir-uninstall` (add `--purge` to delete its settings too).
 

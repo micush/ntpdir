@@ -79,15 +79,15 @@ func TestMCPListensOnGatewayAddresses(t *testing.T) {
 		if res.StatusCode != 200 || !strings.Contains(string(b), `"serverInfo"`) {
 			t.Fatalf("%s/mcp: %d %s", base, res.StatusCode, b)
 		}
-		// nothing but /mcp: not the GUI, not the API
-		for _, p := range []string{"/", "/api/session", "/app/core.js", "/metrics"} {
+		// the console too, by default; the API there still needs a sign-in (websessions_test.go has gateway_gui off)
+		for p, want := range map[string]int{"/": 200, "/api/session": 401} {
 			res, err := cl.Get(base + p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			res.Body.Close()
-			if res.StatusCode != 404 {
-				t.Fatalf("%s%s: %d, want 404", base, p, res.StatusCode)
+			if res.StatusCode != want {
+				t.Fatalf("%s%s: %d, want %d", base, p, res.StatusCode, want)
 			}
 		}
 	}

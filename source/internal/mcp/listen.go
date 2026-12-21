@@ -93,8 +93,24 @@ func (g *gatewayListeners) closeAllLocked() {
 
 func (g *gatewayListeners) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/mcp", g.me.handleMCP) // nothing else: the GUI is not served here
-	return mux
+	mux.HandleFunc("/mcp", g.me.handleMCP)
+	gui := g.me.w.Handler()
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/mcp" {
+			if p := g.me.w.Policy.Load(); p != nil && p.GatewayGUIOn() {
+				gui.ServeHTTP(rw, r)
+				return
+			}
+		}
+		mux.ServeHTTP(rw, r)
+	})
+}
+
+// GatewayHandler serves a gateway address: /mcp always, and the GUI too unless web.gateway_gui is false, so the console is
+// at https://VIP/ (and the anycast addresses) on whichever node answers them; the sign-in holds on every node.
+func (me *mcpEndpoint) GatewayHandler() http.Handler {
+	me.gl.me = me
+	return me.gl.handler()
 }
 
 func freebindControl(network, address string, c syscall.RawConn) error {
