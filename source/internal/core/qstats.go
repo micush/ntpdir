@@ -306,7 +306,8 @@ type QStatsResult struct {
 	Step       int          `json:"step"`
 	From       int64        `json:"from"`
 	To         int64        `json:"to"`
-	Since      int64        `json:"since"` // when the daemon started counting
+	Since      int64        `json:"since"`            // when the daemon started counting
+	Oldest     int64        `json:"oldest,omitempty"` // the oldest minute kept: how far back the chart can be dragged
 	Total      []uint64     `json:"total"`
 	Answered   []uint64     `json:"answered"`
 	Failed     []uint64     `json:"failed"`
@@ -381,6 +382,11 @@ func (s *QStats) Query(from, to time.Time, f QFilter) *QStatsResult {
 
 	s.flush()
 	s.mu.Lock()
+	for i := range s.mins { // (an empty minute has no stamp, and one past what is kept is written over in its turn)
+		if t := s.mins[i].stamp * 60; t >= now.Add(-qsRetain).Unix() && (r.Oldest == 0 || t < r.Oldest) {
+			r.Oldest = t
+		}
+	}
 	for i := 0; i < n; i++ {
 		for m := (start + int64(i)*step) / 60; m < (start+int64(i+1)*step)/60; m++ {
 			ms := &s.mins[m%qsMinSlots]
