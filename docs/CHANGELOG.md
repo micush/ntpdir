@@ -1,5 +1,21 @@
 # Changelog
 
+## [v256] - 2026-12-28 — NTPDirector in the service and the certificate
+
+### Changed
+- The description of the systemd service, and the organization in a self-signed certificate made from now on, say **NTPDirector**. A certificate that is there already is kept as it is.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64.
+
+## [v255] - 2026-12-28 — Login failed
+
+### Changed
+- A refused sign-in says **Login failed** and no more. The reason is in the log, as before.
+
+### Verified
+- `gofmt`, `go vet`, the tests of the main package and of the web server, builds for linux/amd64, arm64, arm, 386 and riscv64.
+
 ## [v254] - 2026-12-28 — Product names, the short ones
 
 ### Changed

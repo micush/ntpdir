@@ -796,7 +796,7 @@ if have restorecon; then run restorecon -F "$BIN" "$PAM_FILE" "$SHARE" >/dev/nul
 
 # ── systemd unit ─────────────────────────────────────────────────────────────
 UNIT_BODY="[Unit]
-Description=ntpdir - NTP Distributed Gateway
+Description=ntpdir - NTPDirector
 Documentation=file://$SHARE/README.md
 After=network-online.target
 Wants=network-online.target
