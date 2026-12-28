@@ -29,7 +29,7 @@ import (
 // there while ntpdir has LLDP on.  The uninstaller reads it: with it, lldpd is stopped when ntpdir goes.
 //
 // ntpdir and dnsdir on one host share one lldpd, and dnsdir decides: while dnsdir is installed, ntpdir neither starts nor
-// stops lldpd (the page says it is managed in AnyName) and drops its file; once dnsdir is removed, ntpdir decides again
+// stops lldpd (the page says it is managed in DNSDirector) and drops its file; once dnsdir is removed, ntpdir decides again
 // within a minute.
 
 const (

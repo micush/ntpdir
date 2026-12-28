@@ -1,6 +1,6 @@
 # Instructions for Claude working on this project
 
-AnyTime NTP Director (`ntpdir`) is a Go daemon: the Distributed Gateway Load Balancing Protocol (VIP
+NTPDirector (`ntpdir`) is a Go daemon: the Distributed Gateway Load Balancing Protocol (VIP
 shared by an AGC and AFNs through per-node virtual MACs) plus chrony, which answers
 NTP clients on every node; ntpdir tests the upstream servers and writes the healthy ones to chrony's `sourcedir`
 (client settings to its `confdir`). The installer sets chrony (4.0+) up. This file is a
@@ -244,7 +244,7 @@ that a single page uses in that page's file. A new page is a new `webui/app/<pag
    stays healthy.
 4. **Bump `VERSION`.** It's a single plain integer (no `v` prefix, no semver)
    at `source/VERSION`, embedded into the binary (`embed.go`, `version.go`,
-   `ntpdir --version`). Increment it by exactly 1 (the numbering restarted at 1 for the NTP Director). `TestVersionIsPlainInteger`
+   `ntpdir --version`). Increment it by exactly 1 (the numbering restarted at 1 for the NTPDirector). `TestVersionIsPlainInteger`
    fails if the file is malformed — fix the file, don't weaken the test.
 5. **Append a new entry to the top of `docs/CHANGELOG.md`**, immediately below the
    `# Changelog` header (and any `## [Unreleased]` line), in the style of the
@@ -303,7 +303,7 @@ README), so the version and changelog describe the final tree.
   if one is truly warranted, say so in the changelog.
 - Name: the project is `ntpdir`. The wire protocol and packet magic are protocol
   identity, not branding — they stay as they are. The default HMAC key is `"ntpdir"`
-  (it was `"dgw"` in the DNS Director; a config that sets a key explicitly is unaffected). Don't rename them as part of a
+  (it was `"dgw"` in the DNSDirector; a config that sets a key explicitly is unaffected). Don't rename them as part of a
   branding cleanup.
 - Web GUI invariants (don't regress without saying so in the changelog):
   login = PAM success **and** membership of the configured group; one generic

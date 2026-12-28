@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the host page.
+// NTPDirector web GUI: the host page.
 
 const csvNum = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 1000) / 1000 : "");
 

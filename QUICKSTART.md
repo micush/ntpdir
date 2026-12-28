@@ -1,6 +1,6 @@
-# AnyTime NTP Director quick start (using the web GUI)
+# NTPDirector quick start (using the web GUI)
 
-AnyTime gives a group of machines one shared NTP address (a **gateway**). Clients point at that address; every node answers through chrony, and chrony takes its time from the upstream NTP servers you list that pass AnyTime's health checks. This guide takes you from the tarball to a working gateway using only the browser. The full reference is `README.md`.
+NTPDirector gives a group of machines one shared NTP address (a **gateway**). Clients point at that address; every node answers through chrony, and chrony takes its time from the upstream NTP servers you list that pass NTPDirector's health checks. This guide takes you from the tarball to a working gateway using only the browser. The full reference is `README.md`.
 
 ## What you need
 
@@ -24,7 +24,7 @@ cd ntpdir
 sudo ./install.sh
 ```
 
-The user running the installer (you, behind `sudo`) can log in to the GUI; add others with `--add-user NAME` or later on the Users page. The installer installs what is missing (including **chrony** 4.0 or newer, which answers NTP clients and keeps the machine's clock; the installer switches off the servers chrony came with, so the machine has no time source until you add NTP servers in the next steps), builds AnyTime, creates the `ntpdir` group and the PAM login file, and starts the `ntpdir` service. Add `--dry-run` first if you want to see what it will do. Re-running it on a newer tarball upgrades in place and keeps your settings.
+The user running the installer (you, behind `sudo`) can log in to the GUI; add others with `--add-user NAME` or later on the Users page. The installer installs what is missing (including **chrony** 4.0 or newer, which answers NTP clients and keeps the machine's clock; the installer switches off the servers chrony came with, so the machine has no time source until you add NTP servers in the next steps), builds NTPDirector, creates the `ntpdir` group and the PAM login file, and starts the `ntpdir` service. Add `--dry-run` first if you want to see what it will do. Re-running it on a newer tarball upgrades in place and keeps your settings.
 
 Who can log in: a user whose Linux password PAM accepts **and** who is in the `ntpdir` group. `root` is not special; add it to the group only if you want it to log in (Configure ▸ Users ▸ **Add existing user** adds an existing account to the group later).
 
@@ -32,7 +32,7 @@ Who can log in: a user whose Linux password PAM accepts **and** who is in the `n
 
 Browse to **https://&lt;this machine's address&gt;:12380** and sign in with that Linux user and password.
 
-- Your browser will warn about the certificate: AnyTime made a self-signed one. Continue for now; you will replace it in step 6.
+- Your browser will warn about the certificate: NTPDirector made a self-signed one. Continue for now; you will replace it in step 6.
 - No sign-in possible? Check `groups alice` lists `ntpdir`, and that `/etc/pam.d/ntpdir` exists. A failed login shows one generic message on purpose.
 - The page follows your light/dark setting. The **?** at the top right of every page opens help for that page.
 
@@ -48,7 +48,7 @@ A new install has no gateways. Topology is the first page.
    - **Listening interface**: the interface that is on that network (for example `eth0`).
 3. Save. A **circle** appears: that is the gateway, with four **squares** under it, the servers it starts with: `pool.ntp.org`, `time.nist.gov`, `time.google.com` and `time.cloudflare.com`. Everything you change is saved at once; there is no Apply button.
 4. Right-click a square and choose **Delete** for any server you do not want. To add your own, **right-click the circle** and choose **Add NTP server…**
-   - **IP address or host name**: for example `10.0.0.124` (add `:port` for a port other than 123). AnyTime checks a server by sending it real NTP requests.
+   - **IP address or host name**: for example `10.0.0.124` (add `:port` for a port other than 123). NTPDirector checks a server by sending it real NTP requests.
 5. When the gateway is working the circle and the servers turn **green**.
 
 These servers need the node to reach the internet. Add your own servers the same way for redundancy. Hover any shape for its status and uptime ("Online for 1m 1s - 0 failures").
@@ -74,7 +74,7 @@ Running in an LXC container? chrony cannot set the clock there, so the installer
 
 ## 5. Add more nodes (optional, for redundancy)
 
-Install AnyTime on a second machine the same way (step 1 and 2), then:
+Install NTPDirector on a second machine the same way (step 1 and 2), then:
 
 1. On the first node: **Operate ▸ Cluster** ▸ **Create join code** and copy it. It works once and expires in an hour.
 2. On the new node: **Operate ▸ Cluster** ▸ paste the code ▸ **Join**.
@@ -88,11 +88,11 @@ Both nodes now answer on the shared address and one of them is the controller (s
 
 ## 7. Worth knowing
 
-- **AnyName on the same host:** AnyTime then shows AnyName's gateways (same names) and answers NTP on their addresses by itself. You only choose the NTP servers, one list for all of them; there is no gateway to draw.
+- **DNSDirector on the same host:** NTPDirector then shows DNSDirector's gateways (same names) and answers NTP on their addresses by itself. You only choose the NTP servers, one list for all of them; there is no gateway to draw.
 
 - **Settings (with its Logs, Upgrades and Cluster tabs), Gateways, NTP and Web GUI** (all under Configure) hold everything else, and every field saves on its own: probe timing, stratum, root-distance and round-trip limits, falseticker offset, allowed clients, client rate limits, and more. Each page's **?** help lists the command-line equivalent.
 - **Operate ▸ History** keeps every saved change as a version. You can compare a version with the live one and restore any of them.
-- **Operate ▸ Upgrade**: upload a newer AnyTime tarball, tick the nodes to update and press the button in the Nodes card (none ticked = this node). A bad update rolls back by itself.
+- **Operate ▸ Upgrade**: upload a newer NTPDirector tarball, tick the nodes to update and press the button in the Nodes card (none ticked = this node). A bad update rolls back by itself.
 - **Operate ▸ Anycast**: switch BGP, or a single neighbor, off and on without losing the settings (set them under **Configure ▸ Anycast**).
 - **Operate ▸ Node**: make this node the gateway controller, put it in maintenance (pause; the controller and primary roles move to another node), or restart or shut down the host, now or later.
 - Bind the GUI to a management address or firewall port 12380: it can reconfigure a daemon that runs as root. It also answers on port 443 of the gateway addresses, which face your NTP clients: untick **Also on the gateways' addresses** on **Configure ▸ Web GUI**, or firewall it, if they should not reach it.

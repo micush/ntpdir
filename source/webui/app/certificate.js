@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the certificate page.
+// NTPDirector web GUI: the certificate page.
 
 function readFileInto(input, target) {
   input.addEventListener("change", () => {
@@ -96,7 +96,7 @@ VIEWS.certificate = (() => {
             try { await api("POST", "/api/tls/csr", { cn: cn.value.trim(), dns: lines(names), ips: lines(ips) }); say(status, "ok", "Request created."); await load(); } catch (e) { fail(status)(e); }
           } }, "Create request")), csrBox),
         fold("Go back to the automatic certificate",
-          h("p", { class: "hint" }, "AnyTime can make its own certificate. Browsers do not trust it, but connections are still encrypted."),
+          h("p", { class: "hint" }, "NTPDirector can make its own certificate. Browsers do not trust it, but connections are still encrypted."),
           h("div", { class: "toolbar" },
             h("button", { class: "btn warn", type: "button", onclick: async () => {
               if (!confirm("Stop using the uploaded certificate and go back to the automatic one?")) return;

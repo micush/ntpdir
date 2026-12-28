@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the settings page.
+// NTPDirector web GUI: the settings page.
 
 // ── configuration  (CLI: --show-config, --configure) ──────────────────────
 const LB = ["roundrobin", "weighted", "hostpinned", "failover"];
@@ -1137,7 +1137,7 @@ const makeConfigView = (only) => {
         const st = (await api("GET", "/api/lldp")).data;
         const words = lldpWords(st);
         clear(lldpState).append(...(st.running ? [pill("ACTIVE", "ok tiny")] : []), words === "Running" ? "" : " " + words);
-        lldpBox.disabled = !!st.deferred;   // AnyName (dnsdir) is on this host and decides
+        lldpBox.disabled = !!st.deferred;   // DNSDirector (dnsdir) is on this host and decides
       } catch (_) { clear(lldpState); }
     };
     refreshLLDP();
@@ -1199,9 +1199,9 @@ const makeConfigView = (only) => {
     const groupsEl = h("div", {});
     const groups = []; // {el, get}
     const addGroup = (g) => {
-      if (g.piggyback) {   // imported from AnyName: nothing here is ntpdir's to edit; kept as it is when the page saves
+      if (g.piggyback) {   // imported from DNSDirector: nothing here is ntpdir's to edit; kept as it is when the page saves
         const card = h("div", { class: "card" }, h("header", {}, h("h3", {}, "Group " + g.group_id + (g.name ? " — " + g.name : ""))),
-          h("div", { class: "body" }, h("p", { class: "hint" }, "Imported from AnyName (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there. Its NTP servers are edited on the Topology page.")));
+          h("div", { class: "body" }, h("p", { class: "hint" }, "Imported from DNSDirector (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there. Its NTP servers are edited on the Topology page.")));
         groups.push({ fs: { get: () => ({ ...g }) }, orig: g, card });
         groupsEl.append(card);
         return;

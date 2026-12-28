@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AnyTime NTP Director uninstaller.
+# NTPDirector uninstaller.
 #
 #   sudo ntpdir-uninstall [--purge] [--remove-group] [-y] [--dry-run]
 #
@@ -40,7 +40,7 @@ run()  { if [ "$DRY" = 1 ]; then printf '    [dry-run] %s\n' "$*"; return 0; fi;
 
 usage() {
   cat <<EOT
-AnyTime NTP Director uninstaller
+NTPDirector uninstaller
 
 Usage: sudo ntpdir-uninstall [options]
 
@@ -82,9 +82,9 @@ fi
 HAVE_SYSTEMD=0
 if have "$SYSTEMCTL" && { [ -d /run/systemd/system ] || [ -n "${NTPDIR_FORCE_SYSTEMD:-}" ]; }; then HAVE_SYSTEMD=1; fi
 
-[ -e "$BIN" ] || [ -d "$SHARE" ] || [ -e "$UNIT" ] || { echo "AnyTime does not appear to be installed."; exit 0; }
+[ -e "$BIN" ] || [ -d "$SHARE" ] || [ -e "$UNIT" ] || { echo "NTPDirector does not appear to be installed."; exit 0; }
 
-step "This will remove AnyTime"
+step "This will remove NTPDirector"
 info "service $UNIT_NAME, $BIN, $SHARE, $BIN_DIR/ntpdir-uninstall"
 info "leftover ntpdir<group>.<slot> network interfaces and the control socket"
 if [ "$PURGE" = 1 ]; then
@@ -241,7 +241,7 @@ elif getent group "$RO_GROUP" >/dev/null 2>&1; then
   info "kept group $RO_GROUP (use --remove-group to delete it)"
 fi
 
-step "AnyTime removed"
+step "NTPDirector removed"
 [ -f "$CONF_DIR/ntpdir.conf" ] && info "your config is still at $CONF_DIR/ntpdir.conf"
 [ -f "$LEGACY_CONF_DIR/ntpdir.conf" ] && info "your config is still at $LEGACY_CONF_DIR/ntpdir.conf"
 exit 0

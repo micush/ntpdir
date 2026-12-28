@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the topology page.
+// NTPDirector web GUI: the topology page.
 
 // Topology  (CLI: ntpdir --canvas …)
 // One tab per gateway.  Circle = the gateway and its shared address, squares =
@@ -67,7 +67,7 @@ VIEWS.topology = (() => {
   const gwTip = (g, st, dual) => {
     const fam = (af) => (st.fams[af] ? st.fams[af].detail : "not running");
     const together = dual ? "IPv4: " + fam("v4") + "; IPv6: " + fam("v6") : null;
-    return ["Gateway " + gwLabel(g), g.piggyback ? "Imported from AnyName (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there" : "", st.why && st.why !== together ? st.why : "", st.clusterUp > 0 ? "Online for " + spanText(st.clusterUp) : upText(st.uptime),
+    return ["Gateway " + gwLabel(g), g.piggyback ? "Imported from DNSDirector (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there" : "", st.why && st.why !== together ? st.why : "", st.clusterUp > 0 ? "Online for " + spanText(st.clusterUp) : upText(st.uptime),
       ...(dual ? [["IPv4", "v4"], ["IPv6", "v6"]].map(([n, af]) => n + " — " + fam(af)) : []),
       (g.more_vip4 || []).length + (g.more_vip6 || []).length ? "Also answers on " + [...(g.more_vip4 || []), ...(g.more_vip6 || [])].join(", ") : "",
       membersText(st.members), st.vmac && st.vmac.verdict !== "off" && !(st.why || "").startsWith("Virtual MACs:") ? vmacLine(st.vmac) : ""].filter(Boolean).join("\n");
@@ -285,7 +285,7 @@ VIEWS.topology = (() => {
       window.addEventListener("keydown", key, true);
     };
     const reorder = (list, from, to) => { const [it] = list.splice(from, 1); list.splice(to, 0, it); };
-    if (g.piggyback) shapes.push(sv("text", { x: 8, y: 16, class: "t2", "text-anchor": "start" }, sv("title", {}, "Imported from AnyName (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there"), "Imported from AnyName"));
+    if (g.piggyback) shapes.push(sv("text", { x: 8, y: 16, class: "t2", "text-anchor": "start" }, sv("title", {}, "Imported from DNSDirector (gateway " + g.piggyback_of + "): its name, addresses and nodes are managed there"), "Imported from DNSDirector"));
     shapes.push(sv("g", { class: "shape st-" + st.circle + (sel("gw") ? " sel" : ""), tabindex: "0", role: "button", "aria-label": "Gateway " + gwLabel(g), onclick: pick("gw"), oncontextmenu: rightClick("gw"),
       onkeydown: (e) => { if (e.key === "Enter") pick("gw")(e); } },
       sv("title", {}, gwTip(g, st, dual)),
@@ -298,14 +298,14 @@ VIEWS.topology = (() => {
       const a = st.anycast.find((z) => z.addr === addr);
       if (i >= own.length) {   // an address of dnsdir on this host: ntpdir only answers NTP on it, dnsdir holds and announces it
         const c = a && a.up ? (a.reason ? "warn" : "ok") : "idle";
-        const dwhy = !a ? "Applying…" : a.up ? "Answering NTP; AnyName announces it (on lo)" + (a.reason ? " — " + a.reason : "") : "Not answering: " + (a.reason || "AnyName does not have it on lo");
+        const dwhy = !a ? "Applying…" : a.up ? "Answering NTP; DNSDirector announces it (on lo)" + (a.reason ? " — " + a.reason : "") : "Not answering: " + (a.reason || "DNSDirector does not have it on lo");
         lines.push(sv("line", { x1: cx + R, y1: CY, x2: x, y2: y + AH / 2, class: "edge" }));
-        shapes.push(sv("g", { class: "shape st-" + c + (sel("dd", addr) ? " sel" : ""), tabindex: "0", role: "button", "aria-label": "AnyName address " + addr, onclick: pick("dd", addr), oncontextmenu: rightClick("dd", addr),
+        shapes.push(sv("g", { class: "shape st-" + c + (sel("dd", addr) ? " sel" : ""), tabindex: "0", role: "button", "aria-label": "DNSDirector address " + addr, onclick: pick("dd", addr), oncontextmenu: rightClick("dd", addr),
           onkeydown: (e) => { if (e.key === "Enter") pick("dd", addr)(e); } },
-          sv("title", {}, "AnyName address " + addr + " — " + dwhy),
+          sv("title", {}, "DNSDirector address " + addr + " — " + dwhy),
           sv("rect", { x, y, width: AW, height: AH, rx: 18 }),
           label(x + AW / 2, y + 17, addr, "ip"),
-          label(x + AW / 2, y + 32, a && a.up ? (a.reason ? "AnyName · " + a.reason : "AnyName · answering") : "AnyName · not announced", "t2")));
+          label(x + AW / 2, y + 32, a && a.up ? (a.reason ? "DNSDirector · " + a.reason : "DNSDirector · answering") : "DNSDirector · not announced", "t2")));
         return;
       }
       const noSrv = !(g.ntp && (g.ntp.servers || []).length);
@@ -780,11 +780,11 @@ VIEWS.topology = (() => {
     quick(() => { for (const c of add) pushServer(g, c); cv.sel = { kind: "srv", addr: add[0].addr }; });
   }
   const pasteItem = (g) => ["Paste", null, "", [["Server", () => pasteServer(g), pasteServerWhy()], ["All servers", () => pasteServers(g), pasteServersWhy(g)], ...(g.piggyback ? [] : pasteAnySubs(g))]];
-  // Add ▸ Anycast address / DNS server (or NTP server) / Node (one item per node that was removed from the gateway) / AnyName address (ntpdir, with AnyName on the host)
+  // Add ▸ Anycast address / DNS server (or NTP server) / Node (one item per node that was removed from the gateway) / DNSDirector address (ntpdir, with DNSDirector on the host)
   const addGwItem = (g) => ["Add", null, "", [
     ...(g.piggyback ? [] : [["Anycast address", () => anycastForm(g)]]),
     ["NTP server", () => serverForm(g)],
-    ...(!g.piggyback && cv.dnsdir && cv.dnsdir.present ? [["AnyName address", () => dnsdirForm(g)]] : []),
+    ...(!g.piggyback && cv.dnsdir && cv.dnsdir.present ? [["DNSDirector address", () => dnsdirForm(g)]] : []),
     ...(g.piggyback ? [] : addNodeSubs(g))]];
   const gwItems = (g) => g.piggyback ? [["Statistics", () => gatewayStats(g)], addGwItem(g), pasteItem(g),
     ] : [["Statistics", () => gatewayStats(g)], "-", ["Edit", () => gatewayForm(g)], addGwItem(g), pasteItem(g),
@@ -1016,7 +1016,7 @@ VIEWS.topology = (() => {
   }
   const nodeMenu = (n) => (e) => {
     const pause = [n.node_paused ? "Resume" : "Pause", () => pauseNode(n), "", null, n.node_paused ? "" : lastNodeWhy(n)];
-    const noPause = !n.node_paused && ((curGroup() && curGroup().piggyback) || (cv.dnsdir && cv.dnsdir.present));   // AnyName decides where the addresses answer: a pause here would stop nothing
+    const noPause = !n.node_paused && ((curGroup() && curGroup().piggyback) || (cv.dnsdir && cv.dnsdir.present));   // DNSDirector decides where the addresses answer: a pause here would stop nothing
     const rm = memberItem(n).map(([, f]) => ["Remove", f]);
     openMenu(e, n.self || n.reachable
       ? [["Statistics", () => (n.self ? selectTab("host") : openNode(n, "host"))], ["Rename…", () => renameNode(n)], "-", ...(curGroup() && curGroup().piggyback ? [] : [["Controller", () => makeController(n), "", null, controllerWhy(n)]]), ["Primary", () => makePrimary(n), "", null, n.node_paused ? "Paused: resume it first" : n.role === "primary" ? "Already the primary" : ""], "-", ...(n.self ? [] : [["Open", () => openNode(n)]]), ...(noPause ? [] : [pause]), ["Restart", () => powerNode(n, "restart")], "-", ["Shut down", () => powerNode(n, "shutdown")], ...rm]
@@ -1205,15 +1205,15 @@ VIEWS.topology = (() => {
     }, edit ? "Save" : "Add server");
   }
 
-  // answer NTP on one of the anycast addresses the Anyname DNS Director on this host announces (it holds them; we only listen)
+  // answer NTP on one of the anycast addresses the DNSDirector on this host announces (it holds them; we only listen)
   function dnsdirForm(g) {
     const have = new Set(groups().flatMap((x) => [...(x.dnsdir_vips || []), ...(x.extra_vips || [])]));
     const choices = ((cv.dnsdir && cv.dnsdir.offered) || []).filter((a) => !have.has(a));
-    form("Add AnyName address", [
-      choices.length ? { k: "addr", l: "AnyName anycast address", options: choices, v: choices[0], hint: "Answered while held." }
-        : { k: "addr", l: "AnyName anycast address", v: "", disabled: true, hint: "None left." },
+    form("Add DNSDirector address", [
+      choices.length ? { k: "addr", l: "DNSDirector anycast address", options: choices, v: choices[0], hint: "Answered while held." }
+        : { k: "addr", l: "DNSDirector anycast address", v: "", disabled: true, hint: "None left." },
     ], (v) => {
-      if (!v.addr) return "AnyName announces no address that is free.";
+      if (!v.addr) return "DNSDirector announces no address that is free.";
       g.dnsdir_vips = g.dnsdir_vips || [];
       g.dnsdir_vips.push(v.addr);
       cv.sel = { kind: "dd", addr: v.addr };

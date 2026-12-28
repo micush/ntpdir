@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the cluster page.
+// NTPDirector web GUI: the cluster page.
 
 // ── Cluster  (CLI: --cluster-status/-token/-join/-promote/-remove/-unremove/-leave/-sync) ──
 VIEWS.cluster = (() => {

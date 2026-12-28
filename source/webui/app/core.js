@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: what every page shares (state, the API, drawing helpers, the shell, sign-in).  No framework, no
+// NTPDirector web GUI: what every page shares (state, the API, drawing helpers, the shell, sign-in).  No framework, no
 // innerHTML: every value from the server goes through textContent, so nothing it returns can inject markup.
 //
 // The GUI is classic scripts that share one global scope, loaded in order by index.html:
@@ -136,7 +136,7 @@ const axisMargin = (labels, min) => Math.max(min, Math.ceil(Math.max(0, ...label
 const pill = (text, kind) => h("span", { class: "pill " + (kind || "") }, text);
 // what lldpd is doing on a node (GET /api/lldp), in a few words; the same as `ntpdir --lldp`
 const lldpWords = (st) => !st.installed ? "lldpd is not installed on this node"
-  : st.deferred ? (st.running ? "Running, managed in AnyName on this host" : "Stopped: AnyName is on this host and decides")
+  : st.deferred ? (st.running ? "Running, managed in DNSDirector on this host" : "Stopped: DNSDirector is on this host and decides")
   : st.running ? "Running" : st.enabled ? "Stopped: see the log" : "Stopped";
 
 // ── API ───────────────────────────────────────────────────────────────────
@@ -273,6 +273,12 @@ function showLogin(message) {
       } catch (ex) {
         pass.value = "";
         const d = ex.data || {};
+        if (ex.status === 401 || ex.status === 429) {   // a wrong name or password, not a server that is busy or away
+          const card = form.closest(".card");
+          card.classList.remove("shake");
+          void card.offsetWidth;   // starts it again
+          card.classList.add("shake");
+        }
         if (ex.status === 429 && d.retry_after) { lockFor(d.retry_after); return; }
         err.textContent = ex.message;
         err.classList.remove("hidden");
@@ -287,8 +293,7 @@ function showLogin(message) {
   const ssoBox = h("div", { class: "sso-buttons hidden" });
   root.append(h("div", { class: "login-wrap" }, h("div", { class: "login" },
     h("div", { class: "card" }, h("div", { class: "body" },
-      h("h1", {}, "AnyTime NTP Director"),
-      h("p", { class: "sub" }, "Sign in with your system account"),
+      h("h1", {}, "NTPDirector"),
       err, form, ssoBox)))));
   user.focus();
   // back from a failed single sign-on: say why
@@ -356,13 +361,13 @@ function renderTopoNav() {
   const box = root.querySelector('.nav-group[data-group="' + TOPO + '"] .nav-items');
   if (!box) return;
   const here = state.tab === "topology";
-  clear(box).append(...state.topo.list.map((g) => h("button", { type: "button", class: "nav-item", title: g.title + (g.piggyback ? " — imported from AnyName" : ""), "data-gw": g.id,
+  clear(box).append(...state.topo.list.map((g) => h("button", { type: "button", class: "nav-item", title: g.title + (g.piggyback ? " — imported from DNSDirector" : ""), "data-gw": g.id,
       "aria-current": here && g.id === state.topo.gid ? "page" : null,
       onclick: () => { state.topo.gid = g.id; selectTab("topology"); },
       oncontextmenu: g.piggyback ? null : rowMenu([["Rename…", () => { state.topo.gid = g.id; state.topo.action = "rename"; selectTab("topology"); }],
         ["Delete", () => { state.topo.gid = g.id; state.topo.action = "delete"; selectTab("topology"); }, "danger"]]) },
     h("span", { class: "dot st-" + g.status }), g.label)),
-    state.topo.dnsdir ? h("div", { class: "nav-note muted small", title: "AnyName is installed on this host: these are its gateways. ntpdir answers NTP on their addresses and keeps no gateway of its own." }, "Imported from AnyName")
+    state.topo.dnsdir ? h("div", { class: "nav-note muted small", title: "DNSDirector is installed on this host: these are its gateways. ntpdir answers NTP on their addresses and keeps no gateway of its own." }, "Imported from DNSDirector")
       : h("button", { type: "button", class: "nav-item add", onclick: () => { state.topo.action = "new"; selectTab("topology"); } }, "＋ New gateway"));
 }
 
@@ -406,7 +411,7 @@ function showShell() {
     h("div", { class: "nav-items hidden" },
       items.map(([id, label]) => h("button", { type: "button", class: "nav-item", "data-tab": id, onclick: () => selectTab(id) }, label)))));
   const nav = h("nav", { class: "side", "aria-label": "Sections" },
-    h("div", { class: "mark" }, h("div", { class: "brand" }, "AnyTime NTP Director"),
+    h("div", { class: "mark" }, h("div", { class: "brand" }, "NTPDirector"),
       h("div", { class: "muted small" }, "v" + s.version + (s.hostname && s.hostname.toLowerCase() !== "ntpdir" ? " · " + s.hostname : ""))),
     h("div", { class: "nav-section" }, groups),
     themeToggle(),
@@ -951,7 +956,7 @@ function anycastTabs(key, label, panes) {
   show(state[key] >= 0 && state[key] < NAMES.length ? state[key] : 0);
   return strip;
 }
-const BOTH_BLOCKED = "BGP and OSPF are unavailable: AnyName is installed on this host.";
+const BOTH_BLOCKED = "BGP and OSPF are unavailable: DNSDirector is installed on this host.";
 
 // ── charts that can be dragged through time ──────────────────────────────────
 // chartPan lets the charts in root be dragged: right is earlier, left is forward again.  o: span() is the stretch shown, first() the

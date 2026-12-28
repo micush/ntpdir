@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the updates page.
+// NTPDirector web GUI: the updates page.
 
 // ── Upgrade  (CLI: --update-status/-upload/-apply/-push/-cancel/-auto/-history) ──
 VIEWS.updates = (() => {

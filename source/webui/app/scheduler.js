@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the scheduler page.
+// NTPDirector web GUI: the scheduler page.
 
 VIEWS.scheduler = (() => {
   let status, box, last = "", clip = null;

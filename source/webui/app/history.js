@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the history page.
+// NTPDirector web GUI: the history page.
 
 // ── History  (CLI: --versions, --version-show/-diff/-snapshot/-restore/-export, --config-import) ──
 VIEWS.history = (() => {

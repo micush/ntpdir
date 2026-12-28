@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Piggyback.  When the Anyname DNS Director (dnsdir) is installed on the same host, ntpdir has no gateways of its own:
+// Piggyback.  When the DNSDirector (dnsdir) is installed on the same host, ntpdir has no gateways of its own:
 // dnsdir owns the shared addresses and the anycast addresses and decides which node holds them.  ntpdir keeps one gateway,
 // marked Piggyback, with one list of NTP servers, and answers NTP on every address of dnsdir's gateways (its shared
 // addresses and its anycast addresses).  It only listens there: it never adds, removes or announces an address.  Gateways
@@ -20,9 +20,9 @@ func inactiveReason(g GroupConfig) string {
 	present := DnsdirPresent()
 	switch {
 	case present && !g.Piggyback:
-		return "AnyName is installed here, so NTP answers on AnyName's gateway addresses and this gateway does not run"
+		return "DNSDirector is installed here, so NTP answers on DNSDirector's gateway addresses and this gateway does not run"
 	case !present && g.Piggyback:
-		return "AnyName is not installed here"
+		return "DNSDirector is not installed here"
 	}
 	return ""
 }
@@ -47,7 +47,7 @@ func piggybackLabel(gw dnsdirGateway) string {
 		n = gw.VIP6
 	}
 	if n == "" {
-		n = "AnyName gateway " + strconv.Itoa(gw.ID)
+		n = "DNSDirector gateway " + strconv.Itoa(gw.ID)
 	}
 	if r := []rune(n); len(r) > maxGatewayName {
 		n = string(r[:maxGatewayName])
@@ -126,7 +126,7 @@ func WantPiggyback(dc *DaemonConfig) (changed bool) {
 			}
 		}
 		g := &dc.Groups[idx]
-		if g.Paused || g.PausedAll { // ntpdir cannot stop answering on AnyName's addresses, so a pause here would only mislead
+		if g.Paused || g.PausedAll { // ntpdir cannot stop answering on DNSDirector's addresses, so a pause here would only mislead
 			g.Paused, g.PausedAll, changed = false, false, true
 		}
 		if label := piggybackLabel(gw); g.Name != label {
@@ -228,7 +228,7 @@ func (s *Supervisor) RunReevaluate(ctx context.Context) {
 // the gateway that follows dnsdir's addresses except its name, its NTP servers and pausing it.
 func PiggybackRefusal(dc *DaemonConfig, e CanvasEdit) error {
 	if e.Kind == "gateway" && e.Action == "add" && DnsdirPresent() {
-		return errors.New("AnyName is installed on this host, so ntpdir has no gateways of its own: it answers NTP on the addresses of AnyName's gateways (add NTP servers to one of them)")
+		return errors.New("DNSDirector is installed on this host, so ntpdir has no gateways of its own: it answers NTP on the addresses of DNSDirector's gateways (add NTP servers to one of them)")
 	}
 	g, err := FindGroup(dc, e.Group)
 	if err != nil || !g.Piggyback {
@@ -236,15 +236,15 @@ func PiggybackRefusal(dc *DaemonConfig, e CanvasEdit) error {
 	}
 	switch {
 	case e.Kind == "anycast" || e.Kind == "dnsdirvip":
-		return errors.New("this gateway answers on AnyName's addresses, all of them; they come from AnyName and cannot be chosen here")
+		return errors.New("this gateway answers on DNSDirector's addresses, all of them; they come from DNSDirector and cannot be chosen here")
 	case e.Kind == "gateway" && e.Action == "del":
-		return errors.New("this gateway mirrors a gateway of AnyName; it goes when AnyName's gateway does")
+		return errors.New("this gateway mirrors a gateway of DNSDirector; it goes when DNSDirector's gateway does")
 	case e.Kind == "gateway" && e.Action == "pause":
-		return errors.New("AnyName decides where these addresses answer, and chrony answers on them either way: pausing here would stop nothing. Pause the gateway in AnyName")
+		return errors.New("DNSDirector decides where these addresses answer, and chrony answers on them either way: pausing here would stop nothing. Pause the gateway in DNSDirector")
 	case e.Kind == "gateway" && e.Action == "set" && e.Label != "":
-		return errors.New("this gateway has AnyName's name for its gateway; rename it in AnyName")
+		return errors.New("this gateway has DNSDirector's name for its gateway; rename it in DNSDirector")
 	case e.Kind == "gateway" && e.Action == "set" && (e.VIP != "" || e.VIP6 != "" || e.Interface != "" || e.Anycast != "" || e.RealMACs != ""):
-		return errors.New("this gateway has no address, interface or virtual MACs of its own: it answers on AnyName's addresses")
+		return errors.New("this gateway has no address, interface or virtual MACs of its own: it answers on DNSDirector's addresses")
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the log page.
+// NTPDirector web GUI: the log page.
 
 // ── Log, Monitor  (CLI: --log) ───────────────────────────────────────────────
 VIEWS.log = (() => {

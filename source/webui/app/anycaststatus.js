@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the anycaststatus page.
+// NTPDirector web GUI: the anycaststatus page.
 
 // ── Anycast, Monitor  (CLI: --bgp, --ospf) ──────────────────────────────────────────────
 VIEWS.anycaststatus = (() => {

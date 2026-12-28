@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the node page.
+// NTPDirector web GUI: the node page.
 
 // ── Node, Operate  (CLI: --assert-agc, --node-pause/-resume/-status, --power) ──
 VIEWS.node = (() => {

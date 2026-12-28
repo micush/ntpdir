@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-// The Anyname DNS Director (dnsdir) can live on the same host.  The two products cannot share BGP (each owns
+// The DNSDirector (dnsdir) can live on the same host.  The two products cannot share BGP (each owns
 // /etc/frr/frr.conf, see bgp.go), so while dnsdir is installed ntpdir does no BGP of its own; instead a gateway may
 // answer NTP on chosen addresses of dnsdir: anycast addresses it holds on lo and announces, or the shared address of one of its
 // gateways (GroupConfig.DNSDirVIPs).  ntpdir only listens on them: it never adds or removes them and never announces them.
@@ -182,7 +182,7 @@ func CheckDNSDirAdded(cur, next *DaemonConfig) error {
 				continue
 			}
 			if !DnsdirPresent() {
-				return errDNSDir("the AnyName DNS Director is not installed on this host")
+				return errDNSDir("the DNSDirector is not installed on this host")
 			}
 			if offered == nil {
 				offered = map[string]bool{}
@@ -191,7 +191,7 @@ func CheckDNSDirAdded(cur, next *DaemonConfig) error {
 				}
 			}
 			if !offered[a] {
-				return errDNSDir(a + " is not an anycast address of AnyName")
+				return errDNSDir(a + " is not an anycast address of DNSDirector")
 			}
 		}
 	}
@@ -200,4 +200,4 @@ func CheckDNSDirAdded(cur, next *DaemonConfig) error {
 
 type errDNSDir string
 
-func (e errDNSDir) Error() string { return "AnyName address: " + string(e) }
+func (e errDNSDir) Error() string { return "DNSDirector address: " + string(e) }

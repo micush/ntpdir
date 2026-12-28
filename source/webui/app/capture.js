@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the capture page.
+// NTPDirector web GUI: the capture page.
 
 const pickedGw = () => (isGw() ? (state.gws || []).find((g) => String(g.group_id) === state.target.slice(GW.length)) || null : null);
 const many = () => state.target === CLUSTER || isGw();   // a page about several nodes: every node, or a gateway's own

@@ -27,10 +27,10 @@ func (m *Mgmt) syncPiggyback() error {
 	if !core.WantPiggyback(dc) {
 		return nil
 	}
-	if err := m.PutConfig(dc, "AnyName", "AnyName addresses"); err != nil {
-		return fmt.Errorf("could not follow AnyName's addresses: %w", err)
+	if err := m.PutConfig(dc, "DNSDirector", "DNSDirector addresses"); err != nil {
+		return fmt.Errorf("could not follow DNSDirector's addresses: %w", err)
 	}
-	core.Infof("piggyback: answering NTP on the addresses of AnyName's %d gateway(s)", len(core.DnsdirGateways()))
+	core.Infof("piggyback: answering NTP on the addresses of DNSDirector's %d gateway(s)", len(core.DnsdirGateways()))
 	return nil
 }
 

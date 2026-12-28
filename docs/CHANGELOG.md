@@ -1,5 +1,27 @@
 # Changelog
 
+## [v254] - 2026-12-28 — Product names, the short ones
+
+### Changed
+- The short names of DNSDirector, NTPDirector and NetworkDirector, and those written with a space, are gone too: every text says the one name.
+
+### Added
+- The sign-in window shakes when the name or the password is wrong, but not where the system asks for less motion.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check`, and the sign-in page in Chrome.
+
+## [v253] - 2026-12-28 — Product names
+
+### Changed
+- The products are called **DNSDirector**, **NTPDirector** and **NetworkDirector** everywhere, not by their longer names, older entries here included. This is one of them: the console, the installer, the help and the MCP server say the new name.
+
+### Removed
+- The line *Sign in with your system account* on the sign-in page.
+
+### Verified
+- `gofmt`, `go vet`, `go test ./...`, builds for linux/amd64, arm64, arm, 386 and riscv64, `node --check`, and the sign-in page in Chrome.
+
 ## [v252] - 2026-12-27 — No secrets in the change summaries
 
 ### Fixed
@@ -58,7 +80,7 @@
   (port 443 by default: `ntp.mcp_port`) serve the GUI as well as `/mcp`. It is on by default, so **after the upgrade the
   sign-in page, the API and `/metrics` (under its own access rules) are reachable from whoever reaches those addresses, NTP
   clients included.** Configure ▸ Web GUI ▸ "Also on the gateways' addresses" (`web.gateway_gui`, shared) turns it off.
-- Port 12380 still refuses a connection to a gateway address. A piggyback gateway's (AnyName's) addresses have no ntpdir
+- Port 12380 still refuses a connection to a gateway address. A piggyback gateway's (DNSDirector's) addresses have no ntpdir
   listener, so no console.
 - The cluster's `broadcast` is now exported as `Broadcast`. `TestMCPListensOnGatewayAddresses` expects the GUI.
 - Older versions refuse a config file that contains `gateway_gui` (saving the Web GUI page writes it): remove the key before
@@ -72,7 +94,7 @@
   including unticking the new box (the VIP then answered 404).
 
 ### Not verified
-- A failover of a real VIP between separate hosts, anycast over BGP/OSPF, IPv6, a piggyback gateway with a real AnyName,
+- A failover of a real VIP between separate hosts, anycast over BGP/OSPF, IPv6, a piggyback gateway with a real DNSDirector,
   single sign-on and LDAP across nodes, and a rolling update from v248.
 
 ## [v248] - 2026-12-17 — BFD by address family, for BGP and OSPF
@@ -177,9 +199,9 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ## [v241] - 2026-11-28 — the web GUI is no longer served on the gateway addresses
 
 ### Changed
-- **The GUI refuses a connection that arrives on a gateway address.** It closes the connection before TLS, as FileDirector, FlowDirector, LogDirector and Network Director already do. The refused addresses are:
+- **The GUI refuses a connection that arrives on a gateway address.** It closes the connection before TLS, as FileDirector, FlowDirector, LogDirector and NetworkDirector already do. The refused addresses are:
   - the VIPs, the further shared addresses and the anycast addresses of every gateway in the configuration, including one that is paused or not served on the node;
-  - AnyName's (dnsdir's) addresses that a piggyback gateway answers NTP on.
+  - DNSDirector's (dnsdir's) addresses that a piggyback gateway answers NTP on.
   
   Those addresses face NTP clients, often the whole network, so the sign-in page and the API should not be reachable there. Only `/mcp` answers on them, on its own listener (v240). The GUI, its API and `/mcp` on the GUI port are reached on each node's own address.
 - **Upgrade note:** anyone who opened the GUI through a VIP or an anycast address must now use a node's own address. With a bare-port `web.listen` (the default `:12380`) the GUI used to answer on every address the node held, gateway addresses included.
@@ -203,10 +225,10 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ## [v240] - 2026-11-28 — MCP answers on the gateway addresses
 
 ### Changed
-- **Every node now also answers MCP on every address its gateways carry:** the VIPs, the further shared addresses and the anycast addresses. The port is 443 by default and is set by `mcp_port` in the shared `ntp` block (Configure ▸ Monitoring ▸ MCP ▸ Port). A client pointed at `https://VIP/mcp` keeps working when a node is down. FileDirector, FlowDirector, LogDirector and Network Director already work this way.
+- **Every node now also answers MCP on every address its gateways carry:** the VIPs, the further shared addresses and the anycast addresses. The port is 443 by default and is set by `mcp_port` in the shared `ntp` block (Configure ▸ Monitoring ▸ MCP ▸ Port). A client pointed at `https://VIP/mcp` keeps working when a node is down. FileDirector, FlowDirector, LogDirector and NetworkDirector already work this way.
   - The listener serves `/mcp` and nothing else: the page, the API, the scripts and `/metrics` all answer 404 there. The access list and keys are the same as before.
   - The listeners are bound with `IP_FREEBIND`, so they are ready before an address moves to the node. They follow the configuration every few seconds. A gateway that is paused on the node, paused everywhere, or not served by the node gets no listener.
-  - **A piggyback gateway gets none.** Its addresses belong to AnyName DNS Director, which runs its own MCP listener on them.
+  - **A piggyback gateway gets none.** Its addresses belong to DNSDirector, which runs its own MCP listener on them.
   - `/mcp` on each node's GUI port works as before.
 - **NTP never depends on these listeners.** This is where ntpdir differs from the other products. There MCP is the service, and a node withdraws its anycast addresses when its listener fails. Here, a listener that cannot be bound (the port is taken, or the certificate fails) is logged as an error that says NTP is not affected, and it is shown in red text on the MCP card. The node keeps its VIPs and its anycast addresses.
 - **The MCP card lists where `/mcp` answers on the node:** each gateway address, then the GUI port. Any address it cannot listen on appears in red text with the reason. The data comes from the new `GET /api/mcp/listeners` route, which can be relayed to another node like the other status routes.
@@ -255,7 +277,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
   - `internal/mcp`: the MCP endpoint and its 17 tools (1,330 lines, 3 tests).
   - `main` in `source/`: the CLI, the management layer (`Mgmt`), the status server, alerts and the scheduler (233 tests that need a whole node).
 - **Unlike FlowDirector and LogDirector there is no separate collector package.** Serving NTP is what the gateway engines do, and the supervisor drives it, so it lives in `core`.
-- **Lower packages no longer reach up.** Before the move, each place where lower code used higher code was replaced with an interface or a hook. These are the same as in FileDirector v120, FlowDirector v57, LogDirector v52 and Network Director v250:
+- **Lower packages no longer reach up.** Before the move, each place where lower code used higher code was replaced with an interface or a hook. These are the same as in FileDirector v120, FlowDirector v57, LogDirector v52 and NetworkDirector v250:
   - the cluster uses `ClusterHost`, which `Mgmt` fills in; the rolling chrony restart is part of it (`ChronyRollTick`, `ChronyRollLabel`);
   - the web server uses `WebHost` and `StatusHost`;
   - the layers above hand the cluster what they answer on the cluster port (`Cluster.SetRoutes`; `Mgmt` gives `/cluster/proxy`);
@@ -503,7 +525,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 
 ### Changed
 - The server table on Monitor ▸ NTP was wider than the page (the "Root dist." and "Round trip" headings ran into each other, names were cut to "time.cl…" and the columns after OK were off screen). Each server is now a card: its name, address and tags (fallback, v4/v6, NTS) on the left, the state and chrony's mark as pills under them, and Stratum, Offset, Root dist., Round trip (with the bar), Last and OK / fail in a row beside them. A failing server's last error is on a line of its own under the card. In a narrow window the six numbers wrap into two rows of three, so nothing is cut off.
-- The gateway card's header no longer has the settings line ("stratum up to 15 · root distance up to 1500 ms · …") or "answering on address:port", as on the DNS page in AnyName v653. The settings are in Configure ▸ NTP. The "every server is down" warning stays, and a gateway that answers on no address of this node shows a "not answering on this node" warning.
+- The gateway card's header no longer has the settings line ("stratum up to 15 · root distance up to 1500 ms · …") or "answering on address:port", as on the DNS page in DNSDirector v653. The settings are in Configure ▸ NTP. The "every server is down" warning stays, and a gateway that answers on no address of this node shows a "not answering on this node" warning.
 - Wording: the tile "Synchronised to" is now **Time source**, and chrony's mark for the source it follows is **selected** (it was "synchronised to"); a server that is not a chrony source says "not in chrony" instead of "no". `--show-ntp`'s key line, the help panel and the README say the same. (The chrony tile still says "synchronised": that is the state of the clock.)
 
 ### Verified
@@ -519,20 +541,20 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - **History** (every saved version of the configuration: diff, restore, download, upload, snapshot) is now under **Operate**, between Scheduler and Upgrade, no longer last under Configure. The page, its address (`#history`), permissions and command-line commands are unchanged, so a bookmark still works. The help panel is titled "Operate: History"; the README, `--help` and QUICKSTART name the new place.
 - The filter box on the Log page was drawn in the browser's own style (square corners, no border, another height than the lists beside it) because the style rule for fields did not list `type=search`. It now looks like the other fields.
 - The page number in the pager under the long lists is a plain box: the up and down arrows are gone and the number is centred. You still type a page and press Enter or leave the box.
-- The same three changes as AnyName v651 to v656.
+- The same three changes as DNSDirector v651 to v656.
 
 ### Verified
 - `node --check`, `gofmt -l`, `go vet`, `go test -race -count=1 ./...`.
 
 ### Not verified
-- Not opened in a browser; the look was judged from the AnyName screenshots and the style rules.
+- Not opened in a browser; the look was judged from the DNSDirector screenshots and the style rules.
 - The README screenshot `snaps/history.png` was not retaken, so it may still show the old menu.
 - Whether a read-only user's menu shows History under Operate as it did under Configure was not tried.
 
 ## [v220] - 2026-11-14 — Certificate page: no description text, equal-sized boxes, "shared" tag
 
 ### Changed
-- Web GUI ▸ Certificates ▸ "Upload your own certificate", same change as MCP Network Director v156 and v157: the paragraph under the heading is gone (the same facts — used from the next connection, no restart, nobody signed out, copied to every cluster node — are already in the page's help topic), and the **Certificate** and **Private key** boxes are the same size (both 7 rows (the private key box was 5 rows)).
+- Web GUI ▸ Certificates ▸ "Upload your own certificate", same change as NetworkDirector v156 and v157: the paragraph under the heading is gone (the same facts — used from the next connection, no restart, nobody signed out, copied to every cluster node — are already in the page's help topic), and the **Certificate** and **Private key** boxes are the same size (both 7 rows (the private key box was 5 rows)).
 - The **Certificate** and **Private key** labels carry the same "shared" tag as the other cluster-wide fields (`sharedTag`, shown only when the node is in a multi-node cluster), because the certificate is replicated from the primary.
 - Nothing changed in how the certificate is installed or shared. No Go change.
 
@@ -548,7 +570,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - A primary that restarts into an update still hands the primary role to another member first, but now the role is only lent: the node that was primary when the update began is remembered as its home (`primaryHome`, the file `update/primary_home` in the state directory, carried by the hand-over announcement so it follows the role from node to node in a rolling update, and a node that has to hand the role on prefers the home). When the update is over, the node that holds the role gives it back (`returnPrimaryHome`, run by every sync): nothing queued, nothing installing or restarting, with auto-update every reachable member on the same version (or failed), the home up, not paused and not failed, all for 30 seconds in a row.
 - The home is forgotten when its update failed (the role stays where it is, a warning is logged), when it is no longer a member, after 12 hours, and on any promotion by hand or by failover. A restart, shut down, power action, scheduled task or backup restore hands the role over as before and leaves it where it lands.
 - The announcement of a new primary has an optional `home` field; older nodes ignore it, so a cluster in the middle of the upgrade works as before (the role stays where it lands until every node runs this version).
-- `CLAUDE.md`, the README and the cluster help say that promotion is still never automatic, apart from this planned, administrator-started hand-over and its return. Same change as MCP Network Director v154.
+- `CLAUDE.md`, the README and the cluster help say that promotion is still never automatic, apart from this planned, administrator-started hand-over and its return. Same change as NetworkDirector v154.
 
 ### Verified
 - `TestPrimaryReturnsHomeAfterUpdate` (two in-process nodes), `TestPrimaryHomeSurvivesARollingUpdate` (three nodes, two hand-overs in a row, the role ends at the first node) and `TestPrimaryReturnTarget` (each condition, and the home preferred as successor). Full `go test -race`, `gofmt`, `go vet`, no-cgo vet and tests, cross-compiles.
@@ -559,7 +581,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ## [v218] - 2026-11-10 — Back up to the cluster nodes in one step; a BGP neighbor's address can be changed
 
 ### Added
-- Configure ▸ Backup ▸ Servers ▸ **Use the cluster nodes** (shown in a cluster) and `ntpdir --backup-cluster` (`POST /api/backup/cluster`), as in MCP Network Director v118. One press replaces doing this by hand on every node: each node makes itself a local account `ntpdirbackup` (no password, key only), a directory `backups` in its home, and an `authorized_keys` with the backup keys of all the nodes; every node is then added to the shared list of servers. No password is typed or kept.
+- Configure ▸ Backup ▸ Servers ▸ **Use the cluster nodes** (shown in a cluster) and `ntpdir --backup-cluster` (`POST /api/backup/cluster`), as in NetworkDirector v118. One press replaces doing this by hand on every node: each node makes itself a local account `ntpdirbackup` (no password, key only), a directory `backups` in its home, and an `authorized_keys` with the backup keys of all the nodes; every node is then added to the shared list of servers. No password is typed or kept.
 - The keys are added as `restrict,command="internal-sftp"`: file transfer only, no shell command. The account has a real shell (`/bin/sh`) because many SSH servers start SFTP through the account's shell.
 - It can be pressed again: what is already there is left alone. A node that does not answer is named in red beside the button (and by the CLI, which then exits 1).
 - `POST /api/backup/provision` is what a node sends the others (the keys to authorize), through the cluster's signed relay; refused for read-only users like every other change.
@@ -580,7 +602,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - Live, as root in the sandbox: a real `sshd`, two real daemons clustered on 127.0.0.1 and 127.0.0.2. `--backup-cluster` on the replica: the account was made with password field `*`, `.ssh` 700, `authorized_keys` 600 with both nodes' keys, `backups` 700; both nodes' config files got the two servers. `--backup-now` on both: each archive arrived and `--backup-status` shows success on both servers. `ssh … id` with a node's key answers "This service allows sftp connections only".
 
 ### Not verified
-- The page was not opened in a browser for this version: the button, the neighbor address box and the password box are the same code as in MCP Network Director, where they were driven in headless Chromium against real daemons. Here only `node --check` and the API/CLI were run.
+- The page was not opened in a browser for this version: the button, the neighbor address box and the password box are the same code as in NetworkDirector, where they were driven in headless Chromium against real daemons. Here only `node --check` and the API/CLI were run.
 - The two daemons ran on one host and shared one account; making the account on a separate machine through the relay was not run. Only Ubuntu's OpenSSH and `useradd` were used; RHEL-family hosts and an `sshd` with `AllowUsers`/`AllowGroups` were not tried.
 - A node that is down during the run, and a cluster of more than 8 nodes (the list holds 8 servers), were not run.
 - BGP: no FRR session was watched moving to the new address.
@@ -643,7 +665,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ### Not verified
 - Against a live daemon. Copy key, Replace key and Add key were not clicked through; the page error *Cannot read properties of undefined (reading 'status')* in the browser run comes from the mock (the same error appears with v212's own `app.js`).
 
-## [v212] - 2026-11-06 — MCP keys can be shown again, as in the MCP Network Director
+## [v212] - 2026-11-06 — MCP keys can be shown again, as in the NetworkDirector
 
 ### Changed
 - **Configure ▸ Monitoring ▸ MCP ▸ Keys: the key is kept and can be read back.** It used to be made once, shown once in a window and kept only as its SHA-256 hash. It is now kept in the `ntp` block beside its hash (so in the cluster and the configuration history too), as netdir does: the table has a **Key** column with the key in a password box and the eye to show it, and the row menu has **Copy key** and **Replace key** (a new key under the same name and access; whatever used the old one is refused from the next save). The hash is still what a request is checked against. The key is still never shown to an MCP caller or to a read-only account (`key` is already one of the secret keys both hide). A key made before this release has only its hash and cannot be shown: its box reads *not kept: Replace key*.
@@ -710,7 +732,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - **Topology: right-click an anycast address ▸ Copy ▸ Anycast address / All anycast addresses, then right-click another gateway ▸ Paste ▸ Anycast address / All anycast addresses.** *All* is every anycast address on the gateway the pill is on. They are added to the other gateway's own list and the first is selected; an address that gateway already has, or that is some gateway's shared address, is left out. Copy also puts them on the system clipboard as plain text. Paste is greyed out, with the reason as its tooltip, on the gateway they were copied from, when nothing is left to add, and before anything was copied. A pause is not copied. In ntpdir the gateway menu's single *Paste server* item became *Paste* ▸ *Server* / *Anycast address* / *All anycast addresses* (a piggyback gateway has no anycast addresses, so it only offers *Server*). The Topology help says so.
 
 ### Changed
-- **Topology: the gateway's right-click menu has one *Add* item** with *Anycast address*, *NTP server*, *AnyName address* (with AnyName on the host) and *Node* (a further menu listing each node that was removed from the gateway; greyed out, with the reason, when none was) in place of the separate *Add* items and *Add node*. The help says so.
+- **Topology: the gateway's right-click menu has one *Add* item** with *Anycast address*, *NTP server*, *DNSDirector address* (with DNSDirector on the host) and *Node* (a further menu listing each node that was removed from the gateway; greyed out, with the reason, when none was) in place of the separate *Add* items and *Add node*. The help says so.
 - **Sub-menus of the Topology right-click menu can grey an item out with the reason as its tooltip** (as in dnsdir); the Paste items use it.
 - **Topology: right-click a server ▸ Copy ▸ All servers, then right-click another gateway ▸ Paste ▸ All servers.** Every server of the gateway is copied; on the other gateway the ones it does not have yet are added as they are and the ones it has are left alone (no form opens). Paste ▸ All servers is greyed out, with the reason, before anything was copied, on the gateway they came from or one that has them all. In ntpdir the server's *Copy server* item became *Copy* ▸ *Server* / *All servers*.
 - **Configure ▸ Alerts: "Checks of last" fits on one line** (`3 of 5 checks`); the number boxes in the rules grid lose their spinner arrows and are narrower, and the Threshold column is wider.
@@ -801,7 +823,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
   - Names are resolved IPv4-first.
 - **Self-check** (`selfcheck.go`). The node asks its own NTP address (every anycast/VIP address it serves, from loopback) every 5 s. Three misses in a row pause the node, in memory only, so the gateway's traffic goes to another node. It is held for 1 minute, doubling up to 10 minutes, and ends after 6 good answers in a row.
   - Quiet when silence is by design: chrony not serving (not running, not synced, too far off) or muted writes no allow rules and refuses the port, which the check does not count as a fault.
-  - Guards: never pauses the only node in service, never the last server of a gateway, and does nothing while AnyName is installed (`dnsdirPresent()`).
+  - Guards: never pauses the only node in service, never the last server of a gateway, and does nothing while DNSDirector is installed (`dnsdirPresent()`).
   - A manual pause or resume takes over from a self-pause. `--node-status` and Monitor ▸ Node say "This node PAUSED ITSELF".
   - Setting: Configure ▸ Settings ▸ General ▸ Self-check (on by default). Stored as `self_check` only when switched off, so a file that never touched it still loads in older versions.
 - **Per-gateway packet capture.** Monitor ▸ Capture: the Node menu lists each gateway; "Capture on its nodes" captures on that gateway's nodes only, on the gateway's own interface, filtered to the gateway's addresses (`(hosts) and (your filter)`). API field `gw` on `/api/clustercapture/start`. CLI: `--capture - --group N`, with `--capture-file FILE.tgz`.
@@ -918,13 +940,13 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - **The Neighbor discovery setting is authoritative.** Before, ntpdir only ever stopped an lldpd it had started itself and left any other running, so an lldpd started by its package (Debian starts it on install) or by hand kept running with LLDP off, and the box did nothing about it. Now, on every node: **on** → lldpd is enabled and running; **off** → lldpd is stopped and disabled, whoever started it. The minute check (`lldpWatch`) applies it again, so an lldpd installed, started or stopped behind ntpdir's back follows the setting within a minute. `applyLLDP` now looks at `systemctl is-enabled` too, so an lldpd that is only running, or only enabled at boot, is set right.
 - **Upgrading:** LLDP is off by default, so a node that already ran lldpd (installed by hand before this feature) has it stopped and disabled when it starts this version, until LLDP is switched on in Configure ▸ Settings ▸ General ▸ Neighbor discovery.
 - `/etc/lldpd.d/ntpdir.conf` now only says "LLDP is on here" (written while on, removed when off); the uninstaller still stops lldpd when it is there and never removes the package. The page and `--lldp` no longer have the *started outside (ntpdir) (left alone)* state.
-- **With AnyName (dnsdir) on the same host, AnyName decides, as before**, but more simply: ntpdir drops its file and neither starts nor stops lldpd while dnsdir is installed (no hand-over stop any more; dnsdir applies its own setting), and decides again within a minute of dnsdir being removed.
+- **With DNSDirector (dnsdir) on the same host, DNSDirector decides, as before**, but more simply: ntpdir drops its file and neither starts nor stops lldpd while dnsdir is installed (no hand-over stop any more; dnsdir applies its own setting), and decides again within a minute of dnsdir being removed.
 - Help, README, installer and uninstaller comments say so.
 
 ### Verified
 - `gofmt -l .` (empty), `go build -o /dev/null .`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test ./...`, cross-builds for linux/amd64, arm64, arm, 386 and riscv64 (only the native amd64 build is verified with PAM). `node --check` on `app.js` and `help.js`; `bash -n` and `shellcheck -x -S warning` on both scripts.
 - `TestApplyLLDPFollowsTheSetting` (off stops an lldpd started outside, or only enabled at boot; on enables one only started; not installed runs nothing) and `TestApplyLLDPDefersToDnsdir` (nothing touched while dnsdir is installed, either setting; decides again once it is gone) replace `TestApplyLLDPStartsAndStopsOnlyItsOwn` and the old hand-over test.
-- Live: A real lldpd started and enabled before the daemon, with LLDP off, was stopped and disabled at start-up; `--lldp-enable` enabled and started it and wrote the file; an lldpd killed by hand was started again by the minute check, and `--lldp` listed the peer `sw1`. With dnsdir "installed" (its directory), ntpdir dropped its file, said *managed by AnyName*, and left lldpd running even after `--lldp-disable`; with dnsdir "removed", it stopped and disabled lldpd within a minute (LLDP off).
+- Live: A real lldpd started and enabled before the daemon, with LLDP off, was stopped and disabled at start-up; `--lldp-enable` enabled and started it and wrote the file; an lldpd killed by hand was started again by the minute check, and `--lldp` listed the peer `sw1`. With dnsdir "installed" (its directory), ntpdir dropped its file, said *managed by DNSDirector*, and left lldpd running even after `--lldp-disable`; with dnsdir "removed", it stopped and disabled lldpd within a minute (LLDP off).
 
 ### Not verified
 - Real systemd (the shim stands in for `enable --now`, `disable --now`, `is-active` and `is-enabled`) and a real switch.
@@ -932,9 +954,9 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ## [v193] - 2026-10-30 — LLDP: Configure ▸ Settings ▸ General ▸ Neighbor discovery, the switch port of each interface on Monitor ▸ Node, lldpd in the installer
 
 ### Added
-- **Neighbor discovery (LLDP)** (`lldp.go`): a **Neighbor discovery** card on Configure ▸ Settings ▸ General with **Run LLDP (lldpd) on every node** (`lldp` in the shared `ntp` block, omitted while off so the shared hash of a cluster that never used it is unchanged; **off by default**, because LLDP tells the segment the host's name, OS and addresses). On: every node runs lldpd; off: each node stops the lldpd it started. Beside the box, for the node looked at: **ACTIVE**, *Stopped*, *lldpd is not installed on this node*, *started outside AnyTime (left alone)*, or *managed in AnyName* (the box is then disabled). Settings has a new **General** tab, first, as in dnsdir, holding the **Neighbor discovery** card (so Settings opens on it).
+- **Neighbor discovery (LLDP)** (`lldp.go`): a **Neighbor discovery** card on Configure ▸ Settings ▸ General with **Run LLDP (lldpd) on every node** (`lldp` in the shared `ntp` block, omitted while off so the shared hash of a cluster that never used it is unchanged; **off by default**, because LLDP tells the segment the host's name, OS and addresses). On: every node runs lldpd; off: each node stops the lldpd it started. Beside the box, for the node looked at: **ACTIVE**, *Stopped*, *lldpd is not installed on this node*, *started outside NTPDirector (left alone)*, or *managed in DNSDirector* (the box is then disabled). Settings has a new **General** tab, first, as in dnsdir, holding the **Neighbor discovery** card (so Settings opens on it).
 - **Only an lldpd ntpdir started is ever stopped.** ntpdir marks one with `/etc/lldpd.d/ntpdir.conf` (comments only; lldpd reads that directory as lldpcli commands) when it starts it, and removes the file when it stops it. An lldpd already running without the file is someone else's: left alone, its neighbors still shown. Delete the file to take a running lldpd out of ntpdir's hands.
-- **On a host that also has AnyName (dnsdir), AnyName decides.** While dnsdir is installed (its files under `/usr/local`), ntpdir neither starts nor stops lldpd and the box cannot be changed here; an lldpd ntpdir had started is handed over within a minute (its marker removed, lldpd stopped unless dnsdir runs it too), and ntpdir decides again within a minute of dnsdir being removed (`lldpWatch`).
+- **On a host that also has DNSDirector (dnsdir), DNSDirector decides.** While dnsdir is installed (its files under `/usr/local`), ntpdir neither starts nor stops lldpd and the box cannot be changed here; an lldpd ntpdir had started is handed over within a minute (its marker removed, lldpd stopped unless dnsdir runs it too), and ntpdir decides again within a minute of dnsdir being removed (`lldpWatch`).
 - **Monitor ▸ Node ▸ LLDP neighbors**: for the picked node (not the cluster sum), each interface's switch (name; its description on hover), port (description, or ID), VLANs (*untagged* for the port's own), management address and how long ago it was heard (`1m 10s`). Shown while LLDP is on or lldpd runs; a read error is plain red text in the card.
 - **`GET /api/lldp`** (relayed by the node picker; `proxyPrefixes`), ops `lldp.status` and `lldp.set`, and the MCP read tool **`get_lldp`**.
 - **CLI:** `--lldp` (the setting, lldpd on this node and a neighbor table), `--lldp-enable`, `--lldp-disable` (the shared setting; `--lldp-enable` waits up to 5 s for lldpd to come up before printing).
@@ -945,7 +967,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ### Verified
 - `gofmt -l .` (empty), `go build -o /dev/null .`, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test ./...`, cross-builds for linux/amd64, arm64, arm, 386 and riscv64 (only the native amd64 build is verified with PAM; the cross-builds use the fail-closed stub). `node --check` on `app.js` and `help.js`. `bash -n` and `shellcheck -x -S warning` on `install.sh` and `uninstall.sh`; `install.sh --dry-run` with fake os-release files for ubuntu, debian, linuxmint, fedora, rocky, almalinux, centos, arch, manjaro and endeavouros (each installs `lldpd`; alpine refused); `install_lldpd`'s branches with stubs (present, installed, failed on rhel with the EPEL hint, failed elsewhere); the uninstaller's block against a scratch directory (no marker, own marker, both markers, a file without the header).
 - **New tests:** `TestApplyLLDPStartsAndStopsOnlyItsOwn`, `TestApplyLLDPDefersToDnsdir` (hand-over with dnsdir off and on, a stale dnsdir marker, switching off with the sibling's marker there), `TestParseLLDPJSON0` (a fixture made from what a real lldpd 1.0.18 answered, plus a second neighbor and VLANs), `TestLLDPStatusAndText`, `TestLLDPSettingSharedAndOmittedWhenOff`, `TestLLDPOverTheAPIAndMCP` (`get_lldp`, `api_get /api/lldp`, `LLDPSet` with its history entry, `edit_config` switching it off); the help tests now expect the General topic and `LLDP_FIELDS`; `apiroutes.go` regenerated.
-- **Live, with real lldpd 1.0.18:** a second lldpd in a network namespace across a veth pair, as a switch named `sw1` with port `GigabitEthernet1/0/7`; the daemon with a `systemctl` shim that starts and stops a real lldpd on the veth (`NTPDIR_SYSTEMCTL`, `NTPDIR_LLDP_DIR`, `NTPDIR_LLDPCLI_ARGS`). `--lldp-enable` started lldpd and wrote the marker, and `--lldp` listed `sw1`, its port and its management address; `--lldp-disable` stopped it and removed the marker; an lldpd started outside was left running both ways; a restart with LLDP on started lldpd by itself. **Both products on one host:** ntpdir with LLDP on, then dnsdir "installed" (its marker directory) with LLDP off: ntpdir stopped its lldpd within a minute; `dnsdir --lldp-enable` started it with dnsdir's marker and `ntpdir --lldp` said *managed by AnyName* and showed the same neighbor; `dnsdir --lldp-disable` stopped it; with dnsdir "removed", ntpdir started it again within a minute.
+- **Live, with real lldpd 1.0.18:** a second lldpd in a network namespace across a veth pair, as a switch named `sw1` with port `GigabitEthernet1/0/7`; the daemon with a `systemctl` shim that starts and stops a real lldpd on the veth (`NTPDIR_SYSTEMCTL`, `NTPDIR_LLDP_DIR`, `NTPDIR_LLDPCLI_ARGS`). `--lldp-enable` started lldpd and wrote the marker, and `--lldp` listed `sw1`, its port and its management address; `--lldp-disable` stopped it and removed the marker; an lldpd started outside was left running both ways; a restart with LLDP on started lldpd by itself. **Both products on one host:** ntpdir with LLDP on, then dnsdir "installed" (its marker directory) with LLDP off: ntpdir stopped its lldpd within a minute; `dnsdir --lldp-enable` started it with dnsdir's marker and `ntpdir --lldp` said *managed by DNSDirector* and showed the same neighbor; `dnsdir --lldp-disable` stopped it; with dnsdir "removed", ntpdir started it again within a minute.
 - Headless Chromium, light and dark, real PAM user: the Neighbor discovery card on the General tab, unticking and ticking it (saved on its own; the state beside it followed), its "?" panel, and the LLDP neighbors card on Monitor ▸ Node listing `sw1`. The PAM user, groups, `/etc/pam.d` files, namespace and veth were removed afterwards.
 
 ### Not verified
@@ -1172,28 +1194,28 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ### Verified
 - `gofmt`, `go vet`, `go test -race` on the full suite; the form looked at in Chromium (ntpdir; the same code and style in all three).
 
-## [v176] - 2026-10-23 — No pause of an imported gateway or of a node while AnyName is installed
+## [v176] - 2026-10-23 — No pause of an imported gateway or of a node while DNSDirector is installed
 
 ### Fixed
-- A gateway imported from AnyName could be paused, and went grey, but NTP kept answering on its addresses: AnyName holds them and chrony answers on every address of the node, so ntpdir cannot stop it. *Pause* is no longer offered on these gateways or on their nodes' menu, and `--canvas-pause gateway` and `--node-pause` are refused while AnyName is installed (resuming still works). A pause left from an earlier version is cleared. Drain the node or gateway in AnyName to stop its addresses.
-- Two test-only data races are gone: `TestLogServerFlips` shared an unlocked log buffer with a goroutine left by another test, and the tests that point the AnyName markers elsewhere raced with a leftover goroutine reading them (the markers are now behind a lock). Four full `-race` runs in a row passed.
+- A gateway imported from DNSDirector could be paused, and went grey, but NTP kept answering on its addresses: DNSDirector holds them and chrony answers on every address of the node, so ntpdir cannot stop it. *Pause* is no longer offered on these gateways or on their nodes' menu, and `--canvas-pause gateway` and `--node-pause` are refused while DNSDirector is installed (resuming still works). A pause left from an earlier version is cleared. Drain the node or gateway in DNSDirector to stop its addresses.
+- Two test-only data races are gone: `TestLogServerFlips` shared an unlocked log buffer with a goroutine left by another test, and the tests that point the DNSDirector markers elsewhere raced with a leftover goroutine reading them (the markers are now behind a lock). Four full `-race` runs in a row passed.
 
 ### Verified
 - `gofmt`, `go vet`, `go test -race` on the full suite.
 
-## [v175] - 2026-10-23 — AnyName instead of dnsdir in the text; imported gateways are read-only on Configure ▸ Gateways
+## [v175] - 2026-10-23 — DNSDirector instead of dnsdir in the text; imported gateways are read-only on Configure ▸ Gateways
 
 ### Changed
-- Messages, the GUI, `--help`, the help pages, the README and the quick start now say "AnyName" (the AnyName DNS Director) where they said "dnsdir". Commands, flags (`--canvas-add dnsdirvip`), file paths, config keys (`dnsdir_vips`) and JSON field names are unchanged.
-- Configure ▸ Gateways shows a gateway imported from AnyName as a read-only card (it said so, with its group number and name) instead of the editable form; saving the page keeps it as it was.
+- Messages, the GUI, `--help`, the help pages, the README and the quick start now say "DNSDirector" (the DNSDirector) where they said "dnsdir". Commands, flags (`--canvas-add dnsdirvip`), file paths, config keys (`dnsdir_vips`) and JSON field names are unchanged.
+- Configure ▸ Gateways shows a gateway imported from DNSDirector as a read-only card (it said so, with its group number and name) instead of the editable form; saving the page keeps it as it was.
 
 ### Verified
-- `gofmt`, `go vet`, `go test -race` on the full suite; in Chromium against a fake AnyName, the Gateways page and a save from Settings.
+- `gofmt`, `go vet`, `go test -race` on the full suite; in Chromium against a fake DNSDirector, the Gateways page and a save from Settings.
 
-## [v174] - 2026-10-23 — "Imported from AnyName"
+## [v174] - 2026-10-23 — "Imported from DNSDirector"
 
 ### Changed
-- The note and tooltips on a gateway imported from dnsdir say "Imported from AnyName" (the product's name) instead of "dnsdir".
+- The note and tooltips on a gateway imported from dnsdir say "Imported from DNSDirector" (the product's name) instead of "dnsdir".
 
 ## [v173] - 2026-10-23 — The "imported from dnsdir" note no longer runs into the circle
 
@@ -1239,7 +1261,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ### Not verified
 - Not run against a real dnsdir install with live addresses and a cluster.
 
-## [v168] - 2026-10-23 — Installed next to dnsdir, AnyTime shows one gateway for each gateway of dnsdir
+## [v168] - 2026-10-23 — Installed next to dnsdir, NTPDirector shows one gateway for each gateway of dnsdir
 
 ### Changed
 - v167 made one merged gateway named "dnsdir" holding every address dnsdir has. Now there is one gateway for each gateway of dnsdir, with dnsdir's name (PHX.SITEDNS, PTX.SITEDNS ...), answering on that gateway's shared and anycast addresses, so the Topology matches dnsdir's. Gateways are added, renamed and removed to follow dnsdir; a v167 gateway is adopted.
@@ -1253,7 +1275,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 ### Not verified
 - Not run against a real dnsdir install; tests use a fake dnsdir configuration. The GUI drawing was not checked in a browser.
 
-## [v167] - 2026-10-23 — Installed next to dnsdir, AnyTime answers on dnsdir's gateway and anycast addresses
+## [v167] - 2026-10-23 — Installed next to dnsdir, NTPDirector answers on dnsdir's gateway and anycast addresses
 
 ### Added
 - When dnsdir is installed on the same host, ntpdir piggybacks on it: a gateway named "dnsdir" is made and kept current automatically with every gateway VIP and anycast address dnsdir has (read from its configuration every few seconds). It has one NTP server list for all of them. ntpdir only listens on those addresses; it never adds, removes or announces them and never touches FRR.
@@ -1328,7 +1350,7 @@ Not verified: Users, Statistics and the other ported pages were not screenshotte
 - **OSPF as a second way to announce the anycast addresses.** New **OSPF** tab on **Configure ▸ Anycast** (the **BGP** tab is first): router ID, hello and dead interval, metric, and a table of interfaces (name, area, link type, optional OSPFv2 MD5 key, enabled). OSPFv2 carries the IPv4 addresses and OSPFv3 the IPv6 ones. The settings are per node and not replicated (`ospf` block in the config, written only when used).
 - **`ospfd` and `ospf6d` run only while OSPF is configured.** They are switched on in `/etc/frr/daemons` when the first interface is added and back off (FRR restarted) when the last one is removed or OSPF is disabled; `bgpd` follows BGP in the same way and `bfdd` stays on while either protocol uses it. A node that uses neither never has its FRR files touched. `frr.conf` is now rendered for BGP and OSPF together; BGP-only output is unchanged.
 - **Same posture as BGP.** Only the anycast addresses are redistributed into OSPF (a route-map permits just them, type 1 external, with the configured metric) and nothing is taken in (a route-map on zebra's OSPF routes denies everything). BFD is on for every interface.
-- **Not with dnsdir on the same host.** Like BGP, OSPF is unavailable while the Anyname DNS Director is installed on the host: ntpdir leaves FRR alone, treats OSPF as off, refuses to set it up or enable it (clearing still works) and the Anycast pages say so.
+- **Not with dnsdir on the same host.** Like BGP, OSPF is unavailable while the DNSDirector is installed on the host: ntpdir leaves FRR alone, treats OSPF as off, refuses to set it up or enable it (clearing still works) and the Anycast pages say so.
 - **Announce gate and Topology pills.** An address is held on `lo` while BGP **or** OSPF can carry it (OSPF: an enabled interface has a neighbor in state Full, OSPFv2 for IPv4, OSPFv3 for IPv6). The pill colours count OSPF interfaces the way they count BGP neighbors and show the better of the two; the labels say *no OSPF neighbor* / *OSPF disabled* when OSPF is the one in trouble.
 - **Operate ▸ Anycast** has *Disable OSPF* / *Enable OSPF* and a per-interface Disable / Enable (passive); **Monitor ▸ Anycast** shows the OSPF status and the neighbors per interface (protocol, state, BFD, up time) next to the BGP ones.
 - **Command line, API, support bundle.** `--ospf`, `--ospf-router-id`, `--ospf-interface-add/-del`, `--ospf-area`, `--ospf-network`, `--ospf-key`, `--ospf-hello`, `--ospf-dead`, `--ospf-metric`, `--ospf-disable/-enable`, `--ospf-interface-disable/-enable`; `GET/PUT /api/ospf` and `POST /api/ospf/operate` (relayable to another node); the tshoot bundle gets `ntpdir/ospf.json` and `frr/ospf.txt`.
@@ -2634,12 +2656,12 @@ No code change. The v8 tag on GitHub contained files v8 had deleted (`ntpfront.g
 ### Packaging fix
 - Publish by replacing the repository's tree (`git rm -rf .`, extract, `git add -A`), so files removed by a release are deleted from the repository.
 
-## [v8] - 2026-10-13 — chrony answers the clients; AnyTime keeps its sources healthy
+## [v8] - 2026-10-13 — chrony answers the clients; NTPDirector keeps its sources healthy
 
-The forwarding NTP relay is gone. Each node's chrony answers clients, and AnyTime decides which upstream servers chrony may use: servers that test good are chrony's sources on every node, and a server that fails, is a falseticker, is too far out of sync or is too slow is removed from them within seconds and added again when it recovers.
+The forwarding NTP relay is gone. Each node's chrony answers clients, and NTPDirector decides which upstream servers chrony may use: servers that test good are chrony's sources on every node, and a server that fails, is a falseticker, is too far out of sync or is too slow is removed from them within seconds and added again when it recovers.
 
 ### Added
-- `chrony` source management (`chronysrc.go`, `chronyloop.go`): every 2 seconds AnyTime writes the healthy servers to `<sourcedir>/ntpdir.sources` (chrony's `sourcedir`) and runs `chronyc reload sources`. If no normal server passes, chrony keeps what it has and the fallback servers become sources only for that time; with everything paused the file is emptied. A write that chrony was not there to receive is retried.
+- `chrony` source management (`chronysrc.go`, `chronyloop.go`): every 2 seconds NTPDirector writes the healthy servers to `<sourcedir>/ntpdir.sources` (chrony's `sourcedir`) and runs `chronyc reload sources`. If no normal server passes, chrony keeps what it has and the fallback servers become sources only for that time; with everything paused the file is emptied. A write that chrony was not there to receive is retried.
 - **Rolling chrony restart** (`chronyroll.go`): a changed port or rate limit is applied by restarting chrony node by node. Each node pauses itself, restarts chrony, waits (up to 3 minutes) until it is synchronised, and resumes; nodes go in order of address, and nobody starts while another is restarting, has failed, or is updating. A node that cannot be paused (alone, or the last one serving a gateway) restarts without pausing. A node that fails to synchronise resumes anyway, shows `failed`, and holds the others for 10 minutes. The state is in the cluster status (`chrony_roll`), the NTP page tile and `--show-ntp`; a roll cut short by a daemon stop resumes the node afterwards (`chrony-roll.json`).
 - Client settings go to `<confdir>/ntpdir.conf` (`port`, `allow`, `ratelimit`); a new `allowed_clients` list is applied to the running chrony with `chronyc deny all` / `allow all NET` (verified against a real chronyd with `accheck`) and chrony is restarted only when the port or the rate limit changes, since chrony has no command for those. `allowed_clients` is `allow`; `client_rate`, `client_burst` and `client_action` are `ratelimit` (interval from the rate rounded to a power of two, burst, leak 4 for drop and 2 for kod).
 - `max_rtt_ms` (default 500, 0 = off): a server whose round trip is longer counts as down ("too slow"). Configure ▸ NTP ▸ Health.
@@ -2679,7 +2701,7 @@ The forwarding NTP relay is gone. Each node's chrony answers clients, and AnyTim
 
 ## [v7] - 2026-10-12 — Updates: "Downloading…"; Controller greyed with several gateways
 
-Taken from the Anyname DNS Director v379. Its other recent changes (server names registered in DNS, Rename registering in DNS, policy-based resolution) are DNS-only; its v369-v374 changes were already here.
+Taken from the DNSDirector v379. Its other recent changes (server names registered in DNS, Rename registering in DNS, policy-based resolution) are DNS-only; its v369-v374 changes were already here.
 
 ### Changed
 - Fetching an update from online says "Downloading…" while it works, not "Downloading from GitHub…".
@@ -2730,7 +2752,7 @@ Taken from the Anyname DNS Director v379. Its other recent changes (server names
 ## [v4] - 2026-10-12 — A gateway can answer NTP on dnsdir's anycast addresses
 
 ### Added
-- **dnsdir addresses.** With the Anyname DNS Director installed on the same host, a gateway can also answer NTP on anycast addresses dnsdir announces (`groups[].dnsdir_vips`, shared by the cluster). The addresses on offer are read from dnsdir's configuration (`/var/lib/dnsdir/dnsdir.conf`, `extra_vips` of its gateways). ntpdir **only listens** (freebind, the gateway's NTP port, the gateway's pool): it never adds the address to `lo`, takes it off, renews it or announces it, and never touches FRR, so it cannot interfere with dnsdir's BGP. Every 3 s it checks whether dnsdir is still installed, still announces the address and has it on `lo`; the listener follows (no restart needed when dnsdir is installed or removed).
+- **dnsdir addresses.** With the DNSDirector installed on the same host, a gateway can also answer NTP on anycast addresses dnsdir announces (`groups[].dnsdir_vips`, shared by the cluster). The addresses on offer are read from dnsdir's configuration (`/var/lib/dnsdir/dnsdir.conf`, `extra_vips` of its gateways). ntpdir **only listens** (freebind, the gateway's NTP port, the gateway's pool): it never adds the address to `lo`, takes it off, renews it or announces it, and never touches FRR, so it cannot interfere with dnsdir's BGP. Every 3 s it checks whether dnsdir is still installed, still announces the address and has it on `lo`; the listener follows (no restart needed when dnsdir is installed or removed).
 - GUI: right-click the gateway ▸ *Add dnsdir address* (only while dnsdir is installed; a choice of the addresses it announces that are free). Each shows as a pill under the anycast pills: green answering, amber when dnsdir holds it but no NTP server answers (dnsdir still announces it), grey when dnsdir does not hold it, no longer announces it, or is gone. Right-click a pill ▸ Delete, or the Delete key. CLI: `--canvas-add dnsdirvip --group N --address ADDR`, `--canvas-del dnsdirvip ...`; `--canvas` lists them. `GET /api/canvas` carries `dnsdir` (`present`, `offered`).
 - `AnycastState.external` marks them; they are left out of the cluster's anycast report and of the BGP colouring.
 
@@ -2755,7 +2777,7 @@ Taken from the Anyname DNS Director v379. Its other recent changes (server names
 ## [v3] - 2026-10-12 — BGP is switched off while dnsdir is installed on the host
 
 ### Changed
-- ntpdir looks for the Anyname DNS Director (`/usr/local/sbin/dnsdir`, `/usr/local/share/dnsdir`, `/etc/systemd/system/dnsdir.service`) at start-up and each time BGP is applied or changed. While one is present, BGP is unavailable: ntpdir does not touch `/etc/frr/frr.conf`, `/etc/frr/daemons`, its marker or the FRR service (even if it managed FRR before dnsdir was installed, so it cannot wipe dnsdir's BGP section), treats BGP as inactive (the drawing shows no BGP colouring), and refuses to set it up or enable it from the GUI, the API (`PUT /api/bgp`, `POST /api/bgp/operate`) and the CLI (`--asn`, `--bgp-neighbor-add`, `--bgp-enable`). Clearing the settings and disabling still work; settings already in the config are kept and have no effect. Removing dnsdir lifts the block without a restart.
+- ntpdir looks for the DNSDirector (`/usr/local/sbin/dnsdir`, `/usr/local/share/dnsdir`, `/etc/systemd/system/dnsdir.service`) at start-up and each time BGP is applied or changed. While one is present, BGP is unavailable: ntpdir does not touch `/etc/frr/frr.conf`, `/etc/frr/daemons`, its marker or the FRR service (even if it managed FRR before dnsdir was installed, so it cannot wipe dnsdir's BGP section), treats BGP as inactive (the drawing shows no BGP colouring), and refuses to set it up or enable it from the GUI, the API (`PUT /api/bgp`, `POST /api/bgp/operate`) and the CLI (`--asn`, `--bgp-neighbor-add`, `--bgp-enable`). Clearing the settings and disabling still work; settings already in the config are kept and have no effect. Removing dnsdir lifts the block without a restart.
 - `GET /api/bgp` has a new `blocked` field; the three Anycast pages and `--bgp` say BGP is unavailable. The README, the Anycast help topic and the v2 note on running both products are updated.
 - Anycast addresses are unaffected: without BGP they are plain addresses on `lo`.
 
@@ -2773,7 +2795,7 @@ Taken from the Anyname DNS Director v379. Its other recent changes (server names
 ## [v2] - 2026-10-12 — Own gateway port and multicast addresses, so ntpdir can share a host with dnsdir
 
 ### Changed
-- The gateway protocol (election, heartbeats, hand-overs) now uses **UDP 12382** and the multicast groups **224.1.3.123** and **ff02::1:123**. They were 4729, 224.1.3.7 and ff02::1:307, the same as the Anyname DNS Director's. Both daemons open that socket with `SO_REUSEPORT`, so on one host the kernel split unicast packets between them and each saw the other's multicast (rejected by the HMAC, but the lost packets broke elections). The packet format and magic are unchanged.
+- The gateway protocol (election, heartbeats, hand-overs) now uses **UDP 12382** and the multicast groups **224.1.3.123** and **ff02::1:123**. They were 4729, 224.1.3.7 and ff02::1:307, the same as the DNSDirector's. Both daemons open that socket with `SO_REUSEPORT`, so on one host the kernel split unicast packets between them and each saw the other's multicast (rejected by the HMAC, but the lost packets broke elections). The packet format and magic are unchanged.
 - Upgrade note: the new port is not compatible with v1, so **every node of a gateway must run v2**. A rolling update leaves the nodes unable to see each other until all have restarted, and each may then briefly claim the controller role.
 - The installer's firewall hints say `12382/udp`; the README describes the port and the multicast groups next to the cluster settings.
 
@@ -2789,9 +2811,9 @@ Taken from the Anyname DNS Director v379. Its other recent changes (server names
 - Running ntpdir and dnsdir together on one host: the conflict was found by reading both sources, and the fix was not tried against a running dnsdir.
 - A rolling v1 to v2 update on a live multi-node cluster.
 
-## [v1] - 2026-10-12 — AnyTime NTP Director: the DNS gateway becomes an NTP relay
+## [v1] - 2026-10-12 — NTPDirector: the DNS gateway becomes an NTP relay
 
-The project is now **AnyTime NTP Director** (`ntpdir`), built from the Anyname DNS Director v365 code base. The numbering restarts at 1 and the earlier changelog was removed on purpose.
+The project is now **NTPDirector** (`ntpdir`), built from the DNSDirector v365 code base. The numbering restarts at 1 and the earlier changelog was removed on purpose.
 
 ### Added
 - **NTP relay** in place of the DNS proxy. Each gateway forwards a client's NTP packet (RFC 5905) unchanged to the fastest healthy upstream server and returns the answer, accepted only if it echoes the client's transmit timestamp. Modes 6 and 7 are never relayed. A loop guard never forwards to the asker or to this host's own addresses.
@@ -2802,9 +2824,9 @@ The project is now **AnyTime NTP Director** (`ntpdir`), built from the Anyname D
 - **Pausing a node moves the roles.** The primary role is handed to a reachable node that is not paused, and the gateway controller moves because the paused node's gateways resign. A paused node cannot be made primary or controller (CLI, GUI and menu items are refused or greyed). The Topology no longer shows the controller dot on a paused node.
 
 ### Changed
-- Name, binary, service, group, PAM service, state directory (`/var/lib/ntpdir`), Go module and config keys are `ntpdir` / `ntp`; the brand is written "AnyTime" everywhere. Web GUI port **12380** and cluster port **12381** (were 53853 and 53854); the relay listens on UDP 123 by default.
+- Name, binary, service, group, PAM service, state directory (`/var/lib/ntpdir`), Go module and config keys are `ntpdir` / `ntp`; the brand is written "NTPDirector" everywhere. Web GUI port **12380** and cluster port **12381** (were 53853 and 53854); the relay listens on UDP 123 by default.
 - New gateways are numbered from **100** (101, 102, …); `--group N` still picks another number (1 to 255).
-- Cluster strings were renamed, so nodes of the old DNS Director cannot join an ntpdir cluster. The wire protocol and packet magic are unchanged. The default HMAC key is now `ntpdir` (was `dgw`): a gateway with no explicit `key` must have the same default on every node, and a config that sets `key` keeps working as before.
+- Cluster strings were renamed, so nodes of the old DNSDirector cannot join an ntpdir cluster. The wire protocol and packet magic are unchanged. The default HMAC key is now `ntpdir` (was `dgw`): a gateway with no explicit `key` must have the same default on every node, and a config that sets `key` keeps working as before.
 - The installer no longer aborts when a service restart itself returns an error: the active check decides, and the rollback runs.
 - The default update repository is `micush/ntpdir`; the GitHub repository must be renamed to match.
 - README, QUICKSTART, CLAUDE.md, the example config and `help.js` were rewritten for NTP. The screenshots in `snaps/` still show the DNS pages (the DNS and policy pictures were removed), so most of them are out of date.

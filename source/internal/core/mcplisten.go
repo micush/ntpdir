@@ -15,7 +15,7 @@ import (
 // Each listener is bound with IP_FREEBIND, so it exists before the address does (an address that moves to this node with
 // the election, or an anycast address put on lo) and keeps working while it comes and goes.  The set follows the
 // configuration every few seconds.  A gateway that is paused here or everywhere, or that this node does not serve, has no
-// listener.  A piggyback gateway has none either: its addresses belong to AnyName DNS Director (dnsdir), which has its own
+// listener.  A piggyback gateway has none either: its addresses belong to DNSDirector (dnsdir), which has its own
 // MCP listener on them.
 //
 // The GUI's own port closes a connection that arrived on any of these addresses, or on a piggyback gateway's (dnsdir's),
@@ -131,7 +131,7 @@ func GetMCPListenState() MCPListenState {
 }
 
 // GUIBlocked says whether a is an address the web GUI must not answer on: an address of any gateway of dc (paused, not
-// served here and piggyback gateways included), or one of AnyName's (dnsdir's) that a piggyback gateway answers NTP on.
+// served here and piggyback gateways included), or one of DNSDirector's (dnsdir's) that a piggyback gateway answers NTP on.
 func GUIBlocked(dc *DaemonConfig, a netip.Addr) bool {
 	if dc == nil {
 		return false

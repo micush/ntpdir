@@ -136,7 +136,7 @@ type GroupConfig struct {
 	// DNSDirShared are those of DNSDirVIPs that are shared addresses of the dnsdir gateway (the others are its anycast
 	// addresses).  Kept with the gateway so every node draws the same circle.  Shared.
 	DNSDirShared []string `json:"dnsdir_shared,omitempty"`
-	// DNSDirVIPs are anycast addresses of the Anyname DNS Director (dnsdir) on the same host that this gateway also
+	// DNSDirVIPs are anycast addresses of the DNSDirector (dnsdir) on the same host that this gateway also
 	// answers NTP on (dnsdir.go).  ntpdir only listens on them: dnsdir holds and announces them.  Shared.
 	DNSDirVIPs []string `json:"dnsdir_vips,omitempty"`
 	// PausedVIPs are anycast addresses whose announcing is paused on every node (shared); PausedVIPsHere the ones
@@ -347,7 +347,7 @@ func (g *GroupConfig) Validate() error {
 		}
 	}
 	if g.Piggyback && (g.VIP4 != "" || g.VIP6 != "" || len(g.MoreVIP4)+len(g.MoreVIP6)+len(g.ExtraVIPs) > 0) {
-		return fmt.Errorf("%s: a gateway that answers on AnyName's addresses has no addresses of its own", pre)
+		return fmt.Errorf("%s: a gateway that answers on DNSDirector's addresses has no addresses of its own", pre)
 	}
 	if !g.Piggyback && g.VIP4 == "" && g.VIP6 == "" {
 		return fmt.Errorf("%s: at least one of vip4 or vip6 must be set", pre)
@@ -1010,7 +1010,7 @@ func (dc *DaemonConfig) Validate() error {
 	for _, g := range dc.Groups {
 		if g.Piggyback && g.PiggybackOf != 0 {
 			if other, dup := pigOf[g.PiggybackOf]; dup {
-				return fmt.Errorf("groups %d and %d both mirror AnyName's gateway %d", other, g.GroupID, g.PiggybackOf)
+				return fmt.Errorf("groups %d and %d both mirror DNSDirector's gateway %d", other, g.GroupID, g.PiggybackOf)
 			}
 			pigOf[g.PiggybackOf] = g.GroupID
 		}
@@ -1042,18 +1042,18 @@ func (dc *DaemonConfig) Validate() error {
 		for _, v := range g.DNSDirVIPs {
 			a := norm(v)
 			if other, dup := vips[a]; dup {
-				return fmt.Errorf("group %d: AnyName address %s is the shared address of group %d", g.GroupID, a, other)
+				return fmt.Errorf("group %d: DNSDirector address %s is the shared address of group %d", g.GroupID, a, other)
 			}
 			if seen[a] {
-				return fmt.Errorf("group %d lists the AnyName address %s twice", g.GroupID, a)
+				return fmt.Errorf("group %d lists the DNSDirector address %s twice", g.GroupID, a)
 			}
 			if other, dup := dnsdirOwner[a]; dup && !(g.Piggyback && piggybackGroup(dc, other)) {
-				return fmt.Errorf("groups %d and %d both answer on the AnyName address %s", other, g.GroupID, a)
+				return fmt.Errorf("groups %d and %d both answer on the DNSDirector address %s", other, g.GroupID, a)
 			}
 			for _, o := range dc.Groups {
 				for _, x := range o.ExtraVIPs {
 					if norm(x) == a {
-						return fmt.Errorf("group %d: %s is also an anycast address of group %d: an address is either ntpdir's own or AnyName's", g.GroupID, a, o.GroupID)
+						return fmt.Errorf("group %d: %s is also an anycast address of group %d: an address is either ntpdir's own or DNSDirector's", g.GroupID, a, o.GroupID)
 					}
 				}
 			}

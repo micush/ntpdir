@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the ntp page.
+// NTPDirector web GUI: the ntp page.
 
 const fmtMs = (n) => (n == null ? "–" : Number(n).toFixed(2));
 

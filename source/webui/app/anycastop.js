@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the anycastop page.
+// NTPDirector web GUI: the anycastop page.
 
 // ── Anycast, Operate  (CLI: --bgp-disable/-enable, --bgp-neighbor-disable/-enable, --ospf-disable/-enable, --ospf-interface-disable/-enable) ──
 VIEWS.anycastop = (() => {

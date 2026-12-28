@@ -99,7 +99,7 @@ func TestDNSDirVIPCheckOnAdd(t *testing.T) {
 	restore()
 
 	_, set := fakeDNSDir(t, "198.51.100.7")
-	if err := CheckDNSDirAdded(cur, next); err == nil || !strings.Contains(err.Error(), "not an anycast address of AnyName") {
+	if err := CheckDNSDirAdded(cur, next); err == nil || !strings.Contains(err.Error(), "not an anycast address of DNSDirector") {
 		t.Fatalf("added an address dnsdir does not announce: %v", err)
 	}
 	set("203.0.113.53")

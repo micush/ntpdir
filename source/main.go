@@ -1,4 +1,4 @@
-// ntpdir — AnyTime NTP Director: a Distributed Gateway Load Balancing Protocol
+// ntpdir — NTPDirector: a Distributed Gateway Load Balancing Protocol
 // daemon that tests the configured NTP servers and gives chrony the ones that pass; chrony serves the VIP.
 //
 // TCP listeners stay plain TCP: Go 1.24 listens with multipath TCP by default, and nothing here uses it.
@@ -31,7 +31,7 @@ import (
 	"ntpdir/internal/web"
 )
 
-const usageText = `ntpdir — AnyTime NTP Director (Distributed Gateway Load Balancing Protocol + chrony NTP serving)
+const usageText = `ntpdir — NTPDirector (Distributed Gateway Load Balancing Protocol + chrony NTP serving)
 Run as a systemd service or directly. All options are runtime-configurable
 and persisted to /var/lib/ntpdir/ntpdir.conf.
 
@@ -68,8 +68,8 @@ the web GUI):
                    --canvas-add server  --group N --server ADDR [--label NAME]
                    --canvas-add fallback --group N --server ADDR   (used only while every server of the gateway is down)
                    --canvas-add anycast --group N --address ADDR   (one anycast address; see --anycast)
-                   (With AnyName installed here, ntpdir shows one gateway per gateway of AnyName and answers on its addresses by itself; only their servers can be edited.)
-                   --canvas-add dnsdirvip --group N --address ADDR   (also answer NTP on an anycast address of AnyName,
+                   (With DNSDirector installed here, ntpdir shows one gateway per gateway of DNSDirector and answers on its addresses by itself; only their servers can be edited.)
+                   --canvas-add dnsdirvip --group N --address ADDR   (also answer NTP on an anycast address of DNSDirector,
                                         which must be installed here and announce it; --canvas-del dnsdirvip stops)
                    --canvas-set gateway --group N [--vip A/P] [--vip6 A/P] [--interface IF]
                                         [--label NAME|-]   (a name shown under the address; - clears)
@@ -590,7 +590,7 @@ func run(dc *core.DaemonConfig, confFile, sockPath, stateDir string) error {
 		Probe:   func(ap netip.AddrPort) (bool, bool) { return core.ProbeNTP(ap, core.SelfTimeout) },
 		Guard: func() string {
 			if core.DnsdirPresent() {
-				return "AnyName is installed on this host and decides where the gateway addresses answer"
+				return "DNSDirector is installed on this host and decides where the gateway addresses answer"
 			}
 			if mg.othersInService() == 0 {
 				return "it is the only node in service, so pausing it would stop every gateway"

@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: the alerts page.
+// NTPDirector web GUI: the alerts page.
 
 // Configure ▸ General, Gateway groups, NTP relay, Web GUI and Cluster: one page each, all made from the one form
 // (every page shows its own panel and saves through the same call).

@@ -1,5 +1,5 @@
 "use strict";
-// AnyTime web GUI: starts the page once every script is loaded.
+// NTPDirector web GUI: starts the page once every script is loaded.
 
 // ── boot ──────────────────────────────────────────────────────────────────
 (async () => {
