@@ -2,20 +2,72 @@
 
 NTPDirector gives a group of machines one shared NTP address. Clients point at that address, called a **gateway**, and every node answers it. The nodes agree among themselves, over a small multicast or unicast protocol, who owns which share of the traffic, so a node can fail or restart without clients noticing.
 
-What you get:
-
-- **One shared address, answered by every node.** Clients are spread across the nodes, and the address survives the loss of any of them.
-- **chrony answers the clients on each node, from the servers you define.** NTPDirector tests your upstream servers with real NTP requests and gives chrony only the ones that pass; a server that fails, is a falseticker, is too far out of sync or is too slow is taken out of chrony's sources on every node within seconds, and put back when it recovers.
-- **chrony is also the node's own clock.** The installer sets chrony 4.0 or newer up as a prerequisite and switches off the servers it came with, so the servers you define are its only sources.
-- **A node with the wrong time does not serve.** A node whose clock is more than `serve_offset_ms` (default 50 ms) off what chrony measures against the servers answers nobody and leaves the gateway and its anycast addresses until it is back in step; a gateway with no server in service is muted the same way.
-- **Client access and rate limiting** (chrony's `allow` and `ratelimit`), set from one page.
-- **Anycast addresses over BGP or OSPF.** Gateways can announce extra addresses to your routers through FRR, and withdraw them when no upstream server is healthy.
-- **A web GUI and a command line** that manage the whole cluster. Draw gateways and NTP servers on a topology page, watch live statistics, and keep shared settings, config versions, certificates and software updates in step across all your nodes.
-
 ![The Topology page: a gateway, its nodes, an anycast address and its upstream NTP servers](snaps/topology.png)
+
+## Features
+
+### Serving time
+
+- **chrony answers the clients** on every node, with the servers you define as its only sources. See [How NTP is served](#how-ntp-is-served).
+- **Upstream servers tested with real NTP requests**: one that fails, is too slow, too far off or disagrees with the others is taken out within seconds and put back when it recovers. See [Choosing the upstream servers](#choosing-the-upstream-servers).
+- **[Fallback servers](#fallback-servers)** for when no normal server is in service.
+- **No wrong time**: a node whose clock is off by more than 50 ms (you can change it) answers nobody and leaves the shared addresses until it is right again. See [Serving only with the right time](#serving-only-with-the-right-time).
+- **Leap seconds**: how chrony applies them, or smeared for the clients.
+- **No gap when chrony restarts**: the nodes do it one at a time, each out of service. See [Port and clients](#port-and-clients).
+- **Works beside DNSDirector** on the same machines, on the same shared addresses. See [Installed next to DNSDirector](#installed-next-to-dnsdirector-ntpdirector-mirrors-dnsdirectors-gateways).
+
+### Protection
+
+- **Allowed and blocked clients**, and a rate limit per client.
+- **NTS and symmetric keys** to the upstream servers, and symmetric keys for the clients.
+
+### Statistics and graphs
+
+- **30 days of [statistics](#statistics)**: requests and clients, for one node or the cluster.
+- **Act from the list**: block, ping, look up or scan a client.
+- **Graphs** of round trip, clock offset and loss for every server.
+
+### Alerts and webhook
+
+- **[Alerts](#alerts)** for chrony, the clock, stratum, servers that are down or wrong, fallbacks, gateways, certificates, backups, CPU, memory and disk.
+- **Webhook**, acknowledge, silence, and repeats while an alert is open.
+
+### High availability
+
+- **One shared address** (IPv4, IPv6 or both) served by every node, so clients keep the same address when a node fails or restarts. See [How it works](#how-it-works).
+- **Load spread over the nodes**, with virtual MAC addresses or the nodes' own. Nodes find each other by multicast or a unicast list.
+- **Anycast addresses** announced over BGP (with BFD) or OSPF, and withdrawn by a node that cannot answer. See [Anycast addresses and BGP](#anycast-addresses-and-bgp).
+- **Pause a node** for maintenance; the others take over first.
+
+### Running the cluster
+
+- **Managed from any node**: shared settings and certificates are copied to all of them. See [Clustering](#clustering).
+- **Automatic failover** of the primary role with three or more members.
+- **Updates one node at a time**, uploaded or fetched from GitHub. The first node has to run well before the rest follow, and a failed update is rolled back.
+- **Configuration history**: every change is saved, and can be compared, restored and downloaded.
+- **Scheduler** for backups, pauses, restarts, updates and commands of your own.
+- **Backups of the nodes** over SFTP, to your servers or to each other.
+- **DNS registration** of the nodes and gateways by signed dynamic updates.
+
+### Managing it
+
+- **[Web GUI](#the-web-gui)** on every node and on the shared addresses, in light, dark or automatic colours, with help for every page and field.
+- **Command line** for the same jobs.
+- **Sign-in** with system accounts, LDAP or Active Directory, Google, Microsoft or any OpenID Connect provider, with read-only accounts and a lockout after failed attempts. See [Users](#users).
+- **Certificates**: install your own, create a request, or start with the self-signed one.
+- **Node charts, packet capture and log**: on one node or the whole cluster. Captures open in Wireshark.
+- **Network tools** in the right-click menus: ping, traceroute, lookup, scan and whois.
+- **Monitoring by others**: Prometheus metrics, SNMP, syslog forwarding and LLDP.
+- **Troubleshooting bundle** in one download.
+
+### AI assistants (MCP)
+
+- **Read and, if you allow it, change everything the GUI can** over [MCP](https://modelcontextprotocol.io), by address or key, read-only or read-write.
+- **Secrets are never shown** to an assistant, and every change it makes is logged under its name.
 
 ## Contents
 
+- [Features](#features)
 - [How it works](#how-it-works)
 - [Install, upgrade, uninstall](#install-upgrade-uninstall)
 - [How NTP is served](#how-ntp-is-served)
